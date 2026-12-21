@@ -1,0 +1,226 @@
+/* main.js: sign-in, layout, navigation, search, start-up */
+'use strict';
+
+// ---------------------------------------------------------------- routing
+function parseRoute() {
+  const h = location.hash.replace(/^#\/?/, '');
+  const [path, qs] = h.split('?');
+  const parts = path.split('/').filter(Boolean);
+  const q = Object.fromEntries(new URLSearchParams(qs || ''));
+  const name = parts[0] || 'dashboard';
+  const r = { name, q, id: null, cat: null };
+  if (name === 'drivers' || name === 'joining') r.cat = parts[1] ? (parts[1] === 'none' ? 'none' : SLUG_CAT[parts[1]] || null) : null;
+  if (name === 'driver') r.id = parts[1];
+  return r;
+}
+
+const NAV = [
+  { sec: 'Overview' },
+  { r: 'dashboard', label: 'Dashboard', icon: 'dash' },
+  { sec: 'Drivers' },
+  { r: 'drivers', label: 'Driver database', icon: 'users', count: () => S.drivers.length },
+  ...CAT_ORDER.map((c) => ({ r: 'drivers', cat: c, label: CAT[c], sub: true, count: () => S.drivers.filter((d) => d.category === c).length })),
+  { r: 'joining', label: 'Office visits & joining', icon: 'join', count: () => S.joining.filter((j) => JOIN_OPEN.includes(j.joining_status)).length },
+  { sec: 'Bans' },
+  { r: 'bans', label: 'Ban management', icon: 'ban', count: () => S.bans.filter((b) => b.effective_status === 'pending_verification').length, alert: true },
+  { r: 'unbans', label: 'Unban', icon: 'unban', count: () => S.unbans.filter((u) => u.approval_status === 'pending').length, alert: true },
+  { sec: 'Records' },
+  { r: 'activity', label: 'Staff activity', icon: 'log' },
+  { r: 'quality', label: 'Data quality & import', icon: 'check' },
+  { r: 'staff', label: 'Staff & settings', icon: 'gear' }
+];
+
+function shell(inner) {
+  const r = S.route;
+  const nav = NAV.map((n) => {
+    if (n.sec) return `<div class="sec">${esc(n.sec)}</div>`;
+    const on = r.name === n.r && (n.cat ? r.cat === n.cat : !(n.r === 'drivers' && r.cat)) || (n.r === 'drivers' && !n.cat && r.name === 'driver');
+    const c = n.count ? n.count() : null;
+    return `<a href="#/${n.r}${n.cat ? '/' + CAT_SLUG[n.cat] : ''}" class="${on ? 'on' : ''} ${n.sub ? 'sub' : ''}">${n.icon ? ICON[n.icon] : ''}<span>${esc(n.label)}</span>${c != null && (c > 0 || !n.alert) ? `<span class="cnt ${n.alert && c ? 'alert' : ''}">${num(c)}</span>` : ''}</a>`;
+  }).join('');
+  return `<div class="app">
+    <aside class="side" id="side"><div class="brand"><div class="brand-mark">J</div><div><b>${esc(CFG.orgName || 'Jugnoo Imphal')}</b><small>Driver Management</small></div></div>
+      <nav class="nav" aria-label="Main">${nav}</nav>
+      <div class="side-foot"><b>${esc(S.me.full_name)}</b><span>${esc(ROLE[S.me.role])}</span> · <a href="#" data-act="password" style="color:#c9ced8">Password</a> · <a href="#" data-act="logout" style="color:#c9ced8">Sign out</a></div></aside>
+    <div class="main">
+      <header class="top"><button class="btn menu-btn" data-act="menu" aria-label="Menu">${ICON.menu}</button>
+        <div class="search" role="search">${ICON.search}<input id="gsearch" type="search" placeholder="Search any driver: name, Driver ID or mobile number" autocomplete="off" aria-label="Search drivers"><div class="search-drop hidden" id="gdrop"></div></div>
+        <div class="top-right"><span class="small muted who-name">${esc(S.me.full_name)} · ${esc(ROLE[S.me.role])}</span></div></header>
+      <main class="content" id="page">${inner}</main>
+    </div></div>`;
+}
+
+const PAGES = {
+  dashboard: { html: pageDashboard, after: afterDashboard },
+  drivers: { html: () => pageDrivers(S.route.cat) },
+  driver: { html: () => pageProfile(S.route.id), after: afterProfile },
+  joining: { html: () => pageJoining(S.route.cat) },
+  bans: { html: pageBans },
+  unbans: { html: pageUnbans, after: afterUnbans },
+  activity: { html: pageActivity, after: afterActivity },
+  quality: { html: pageQuality, after: afterQuality },
+  staff: { html: pageStaff }
+};
+
+let lastHash = null;
+function render() {
+  if (!S.me) return;
+  const r = parseRoute();
+  const page = PAGES[r.name] ? r.name : 'dashboard';
+  // filters passed in the link (e.g. from dashboard tiles) replace the page's filters once
+  if (location.hash !== lastHash && Object.keys(r.q).length) S.f[page] = Object.assign({}, r.q);
+  const changedPage = S.page !== page || (location.hash !== lastHash && r.name === 'driver');
+  lastHash = location.hash;
+  S.route = r; S.page = page; S.redraw = null;
+  const scroll = changedPage ? 0 : window.scrollY;
+  const active = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.f : null;
+  $('#root').innerHTML = shell(PAGES[page].html());
+  if (active) { const el = $(`[data-f="${active}"]`); if (el) { el.focus(); if (el.setSelectionRange && el.type === 'search') el.setSelectionRange(el.value.length, el.value.length); } }
+  window.scrollTo(0, scroll);
+  bindSearch();
+  if (PAGES[page].after) PAGES[page].after();
+}
+window.addEventListener('hashchange', () => { $('#side')?.classList.remove('open'); render(); });
+
+// ---------------------------------------------------------------- events
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el || el.closest('.viewer')) return;
+  const act = el.dataset.act;
+  if (act === 'view-ev') return; // handled where the grid lives
+  if (el.tagName === 'A' && el.getAttribute('href') === '#') e.preventDefault();
+  if (act === 'sort') { const st = S.ui[el.dataset.t]; const i = +el.dataset.i; st.dir = st.sort === i && st.dir === 'asc' ? 'desc' : 'asc'; st.sort = i; st.page = 0; return S.redraw ? S.redraw() : render(); }
+  if (act === 'page') { S.ui[el.dataset.t].page += +el.dataset.d; (S.redraw || render)(); return; }
+  if (act === 'menu') return $('#side').classList.toggle('open');
+  if (act === 'logout') return signOut();
+  if (act === 'password') return passwordForm();
+  if (ACT[act]) { e.preventDefault(); ACT[act](el); }
+});
+document.addEventListener('click', (e) => { const s = $('#side'); if (s && s.classList.contains('open') && !e.target.closest('#side') && !e.target.closest('.menu-btn')) s.classList.remove('open'); });
+let ftimer = null;
+document.addEventListener('input', (e) => {
+  const el = e.target.closest('[data-f]');
+  if (!el || !S.page) return;
+  F(S.page)[el.dataset.f] = el.value;
+  Object.keys(S.ui).forEach((k) => { if (S.ui[k]) S.ui[k].page = 0; });
+  clearTimeout(ftimer);
+  const go = () => (S.redraw ? S.redraw() : render());
+  if (el.type === 'search' || el.type === 'text') ftimer = setTimeout(go, 160); else go();
+});
+document.addEventListener('change', (e) => {
+  const el = e.target.closest('select[data-f], input[type=date][data-f]');
+  if (!el || !S.page) return;
+  F(S.page)[el.dataset.f] = el.value;
+  render(); // selects change the "clear filters" button and counts
+});
+
+// ---------------------------------------------------------------- global search
+function bindSearch() {
+  const inp = $('#gsearch'), drop = $('#gdrop');
+  if (!inp) return;
+  let hits = [], hl = 0;
+  const draw = () => {
+    const q = inp.value.trim();
+    if (!q) { drop.classList.add('hidden'); return; }
+    const d = driverMatches(q, 8);
+    const j = driverMatches(q, 5, S.joining.filter((x) => !x.converted_driver_id).map((x) => Object.assign({}, x, { _j: true, mobile_digits: x.mobile_digits })));
+    hits = d.map((x) => ({ href: '#/driver/' + x.id, html: `<div class="avatar" style="width:32px;height:32px;font-size:12px;border-radius:8px">${esc(initials(x.full_name))}</div><div class="who"><b>${esc(x.full_name)}</b><small>${esc(x.driver_uid || 'no ID')} · ${esc(x.mobile || '')} · ${esc(CAT[x.category])}</small></div>${driverBanBadge(x) || statusPill(x.status)}` }))
+      .concat(j.map((x) => ({ joining: x.id, html: `<div class="avatar" style="width:32px;height:32px;font-size:12px;border-radius:8px;background:var(--blue-bg);color:var(--blue)">${esc(initials(x.full_name))}</div><div class="who"><b>${esc(x.full_name)}</b><small>Office visit · ${esc(x.mobile || '')}${x.category ? ' · ' + esc(CAT[x.category]) : ''}</small></div>${joinPill(x.joining_status)}` })));
+    hl = 0;
+    drop.innerHTML = hits.length ? `${d.length ? '<div class="grp">REGISTERED DRIVERS</div>' : ''}${hits.map((h, i) => (i === d.length && j.length ? '<div class="grp">OFFICE VISITS / JOINING</div>' : '') + `<button type="button" data-i="${i}" class="${i === hl ? 'hl' : ''}">${h.html}</button>`).join('')}`
+      : '<div class="empty" style="padding:16px">No driver or joining record found.</div>';
+    drop.classList.remove('hidden');
+  };
+  const open = (i) => { const h = hits[i]; if (!h) return; drop.classList.add('hidden'); inp.value = ''; if (h.href) location.hash = h.href; else joiningDetail(S.joining.find((x) => x.id === h.joining)); };
+  inp.addEventListener('input', draw);
+  inp.addEventListener('focus', draw);
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); hl = Math.max(0, Math.min(hits.length - 1, hl + (e.key === 'ArrowDown' ? 1 : -1))); $$('button', drop).forEach((b, i) => b.classList.toggle('hl', i === hl)); }
+    if (e.key === 'Enter') { e.preventDefault(); open(hl); }
+    if (e.key === 'Escape') { drop.classList.add('hidden'); inp.blur(); }
+  });
+  drop.addEventListener('mousedown', (e) => { const b = e.target.closest('button[data-i]'); if (b) { e.preventDefault(); open(+b.dataset.i); } });
+  inp.addEventListener('blur', () => setTimeout(() => drop.classList.add('hidden'), 150));
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && $('#gsearch')) { e.preventDefault(); $('#gsearch').focus(); }
+});
+
+// ---------------------------------------------------------------- sign in
+function loginPage(msg = '', tab = 'in') {
+  $('#root').innerHTML = `<div class="login-wrap">
+    <div class="login-art"><div class="brand" style="padding:0"><div class="brand-mark">J</div><div><b>${esc(CFG.orgName || 'Jugnoo Imphal')}</b><small>Driver Management</small></div></div>
+      <div><h1>Every driver, every ban, every decision – on record.</h1><p>One place for the Jugnoo Imphal team to register drivers, verify documents, manage bans with evidence and see who did what.</p>
+      <ul><li><i></i>Driver master database by category</li><li><i></i>Office visits and joining register</li><li><i></i>Ban and unban workflow with screenshots</li><li><i></i>Full staff activity history</li></ul></div>
+      <p class="small">For Jugnoo Imphal staff only.</p></div>
+    <div class="login-box"><div class="login-card">
+      <div class="tabs"><button class="${tab === 'in' ? 'on' : ''}" data-tab="in">Sign in</button><button class="${tab === 'up' ? 'on' : ''}" data-tab="up">Create my login</button></div>
+      ${msg ? `<div class="${/^✓/.test(msg) ? 'note' : 'err'}">${esc(msg.replace(/^✓\s*/, ''))}</div>` : ''}
+      <form id="auth-form" novalidate>
+        <div class="f"><label for="em">Email</label><input id="em" name="email" type="email" required autocomplete="username"></div>
+        <div class="f"><label for="pw">Password</label><input id="pw" name="password" type="password" required minlength="${tab === 'up' ? 8 : 1}" autocomplete="${tab === 'up' ? 'new-password' : 'current-password'}"></div>
+        ${tab === 'up' ? '<div class="f"><label for="pw2">Type the password again</label><input id="pw2" name="password2" type="password" required minlength="8" autocomplete="new-password"></div><p class="small muted">Use the email the Admin added for you in Staff & Settings. Password: at least 8 characters.</p>' : ''}
+        <button class="btn primary" style="width:100%;height:44px" type="submit">${tab === 'up' ? 'Create my login' : 'Sign in'}</button>
+      </form>
+      ${tab === 'in' ? '<p class="small muted" style="margin-top:16px">Forgot your password? Ask an Admin to reset it.</p>' : ''}
+    </div></div></div>`;
+  $$('[data-tab]').forEach((b) => b.onclick = () => loginPage('', b.dataset.tab));
+  $('#auth-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target; if (!f.reportValidity()) return;
+    const btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = 'Please wait…';
+    const email = f.email.value.trim().toLowerCase(), pw = f.password.value;
+    try {
+      if (tab === 'up') {
+        if (pw !== f.password2.value) throw new Error('The two passwords are different.');
+        // logins are created by the staff-login server function: only emails added by an Admin are accepted
+        const { data, error } = await sb.functions.invoke('staff-login', { body: { action: 'create_login', email, password: pw } });
+        if (error) {
+          let m = error.message;
+          try { const b = await error.context.json(); if (b && b.error) m = b.error; } catch (_) { /* keep message */ }
+          throw new Error(m);
+        }
+        if (data && data.error) throw new Error(data.error);
+        const { error: e2 } = await sb.auth.signInWithPassword({ email, password: pw });
+        if (e2) throw e2;
+      } else {
+        const { error } = await sb.auth.signInWithPassword({ email, password: pw });
+        if (error) throw error;
+      }
+      await start();
+    } catch (err) {
+      loginPage(errMsg(err), tab);
+    }
+  });
+}
+async function signOut() { await sb.auth.signOut(); S.me = null; location.hash = ''; loginPage(); }
+
+function setupPage() {
+  $('#root').innerHTML = `<div class="loading"><div class="card" style="max-width:560px;padding:24px"><h1>Almost ready</h1>
+    <p>This copy of the app is not connected to the database yet. Open <b>config.js</b> and fill in <b>supabaseUrl</b> and <b>supabaseAnonKey</b> from your Supabase project (Project Settings → API).</p></div></div>`;
+}
+
+// ---------------------------------------------------------------- start
+async function start() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return loginPage();
+  const { data: who, error } = await sb.rpc('whoami');
+  if (error) return loginPage(errMsg(error));
+  const me = who && who[0];
+  if (!me) { await sb.auth.signOut(); return loginPage('This login is not linked to a staff member. Ask an Admin to add your email in Staff & Settings.'); }
+  if (!me.is_active) { await sb.auth.signOut(); return loginPage('Your account has been switched off. Please contact an Admin.'); }
+  S.me = me;
+  $('#root').innerHTML = '<div class="loading"><div><div class="spin"></div>Loading drivers…</div></div>';
+  try { await loadCore(); } catch (e) { $('#root').innerHTML = `<div class="loading"><div class="err">Could not load data: ${esc(errMsg(e))} <button class="btn sm" onclick="location.reload()">Try again</button></div></div>`; return; }
+  render();
+}
+
+(function boot() {
+  if (!initSupabase()) return setupPage();
+  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') { S.me = null; } });
+  start();
+  // keep numbers fresh when staff come back to the tab
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'visible' && S.me && S.loadedAt && Date.now() - S.loadedAt > 120000 && !modalStack.length) { await loadCore(); render(); }
+  });
+})();
