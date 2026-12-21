@@ -1,0 +1,475 @@
+/* forms.js: add / edit dialogs and ban workflow */
+'use strict';
+
+// ---------------------------------------------------------------- driver
+function driverForm(d = {}, preset = {}) {
+  const isNew = !d.id;
+  const v = Object.assign({}, preset, d);
+  const me = S.me.staff_id;
+  const body = `<form class="form" novalidate>
+    ${field('Driver name', `<input name="full_name" required value="${val(v.full_name)}" autocomplete="off">`, { req: true })}
+    ${field('Driver ID / UID', `<input name="driver_uid" value="${val(v.driver_uid)}" inputmode="numeric" autocomplete="off">`, { hint: 'Jugnoo Driver ID. Must be unique.' })}
+    ${field('Registered mobile number', `<input name="mobile" value="${val(v.mobile)}" inputmode="tel" autocomplete="off" placeholder="10-digit number">`)}
+    ${field('Vehicle category', selectHTML('category', catOptions(), v.category, { req: true, blank: 'Choose category' }), { req: true })}
+    ${field('Registration date', `<input type="date" name="registration_date" value="${val(v.registration_date)}">`)}
+    ${field('Status', selectHTML('status', [['active', 'Active'], ['inactive', 'Inactive']], v.status, { blank: 'Not recorded' }))}
+    <div class="fieldset">WhatsApp group</div>
+    ${field('WhatsApp group', selectHTML('whatsapp_status', [['added', 'Added'], ['not_added', 'Not Added']], v.whatsapp_status, { blank: 'Not recorded' }))}
+    ${field('Added to WhatsApp by', selectHTML('whatsapp_added_by', staffOptions(v.whatsapp_added_by), v.whatsapp_added_by ?? (isNew ? '' : ''), { blank: 'Me (automatic)' }), { hint: 'Leave as "Me" if you are adding them now.' })}
+    ${field('WhatsApp note', `<input name="whatsapp_note" value="${val(v.whatsapp_note)}" placeholder="e.g. Invite sent">`, { full: true })}
+    <div class="fieldset">Verification</div>
+    ${field('Verification status', selectHTML('verification_status', [['verified', 'Verified'], ['pending', 'Pending'], ['rejected', 'Rejected']], v.verification_status, { blank: 'Not recorded' }))}
+    ${field('Verified by', selectHTML('verified_by', staffOptions(v.verified_by), v.verified_by, { blank: 'Me (automatic)' }))}
+    ${field('Verification date', `<input type="date" name="verification_date" value="${val(v.verification_date)}">`, { hint: 'Filled with today automatically when you change the status.' })}
+    ${field('Physical / document check', `<input name="physical_verification" value="${val(v.physical_verification)}" placeholder="e.g. Verified, RC pending">`)}
+    ${field('Digital check', `<input name="digital_verification" value="${val(v.digital_verification)}">`)}
+    <div class="fieldset">Vehicle and follow-up</div>
+    ${field('Vehicle registration number', `<input name="vehicle_reg_no" value="${val(v.vehicle_reg_no)}" autocomplete="off">`)}
+    ${field('Vehicle ownership', `<input name="vehicle_ownership" value="${val(v.vehicle_ownership)}" placeholder="Owned / Not owned">`)}
+    ${field('Call status', `<input name="call_status" value="${val(v.call_status)}" placeholder="Informed / Call not received">`)}
+    ${field('Call dates', `<input name="call_dates" value="${val(v.call_dates)}">`)}
+    ${field('Office visit', `<input name="office_visit" value="${val(v.office_visit)}" placeholder="Arrived / Not arrived">`)}
+    ${field('Timeline days', `<input name="timeline_days" value="${val(v.timeline_days)}">`)}
+    ${field('HQ suspension status', `<input name="hq_suspension_status" value="${val(v.hq_suspension_status)}">`)}
+    ${field('Remarks', `<textarea name="remarks">${val(v.remarks)}</textarea>`, { full: true })}
+  </form>`;
+  const m = openModal({
+    title: isNew ? 'Add driver' : `Edit driver – ${d.full_name}`, wide: true, body,
+    footer: `<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>${isNew ? 'Add driver' : 'Save changes'}</button>`
+  });
+  bindForm(m, async (fd) => {
+    const row = {};
+    const keys = ['full_name', 'driver_uid', 'mobile', 'category', 'registration_date', 'status', 'whatsapp_status', 'whatsapp_added_by',
+      'whatsapp_note', 'verification_status', 'verified_by', 'verification_date', 'physical_verification', 'digital_verification',
+      'vehicle_reg_no', 'vehicle_ownership', 'call_status', 'call_dates', 'office_visit', 'timeline_days', 'hq_suspension_status', 'remarks'];
+    keys.forEach((k) => { const x = (fd[k] ?? '').trim(); row[k] = x === '' ? null : x; });
+    // "Me (automatic)" keeps the earlier person unless the status changes – the database decides
+    if (!row.whatsapp_added_by && !isNew) row.whatsapp_added_by = d.whatsapp_status === row.whatsapp_status ? d.whatsapp_added_by : null;
+    if (!row.verified_by && !isNew) row.verified_by = d.verification_status === row.verification_status ? d.verified_by : null;
+    if (!isNew && row.verification_status !== d.verification_status && row.verification_date === d.verification_date) row.verification_date = null;
+
+    if (row.driver_uid) {
+      const clash = S.drivers.find((x) => x.id !== d.id && x.driver_uid && x.driver_uid.toLowerCase() === row.driver_uid.toLowerCase());
+      if (clash) throw new Error(`Driver ID ${row.driver_uid} already belongs to ${clash.full_name} (${CAT[clash.category]}).`);
+    }
+    const mk = mobileKey(row.mobile);
+    if (row.mobile && mk.length !== 10) {
+      if (!(await confirmBox(`The mobile number "${esc(row.mobile)}" is not a normal 10-digit number. Save it anyway?`, { ok: 'Save anyway' }))) return false;
+    }
+    if (mk.length === 10) {
+      const same = S.drivers.filter((x) => x.id !== d.id && x.mobile_digits === mk);
+      if (same.length && !(await confirmBox(`This mobile number is already used by ${same.map((x) => `<b>${esc(x.full_name)}</b> (${esc(x.driver_uid || 'no ID')})`).join(', ')}. Save anyway?`, { ok: 'Save anyway' }))) return false;
+    }
+    let res;
+    if (isNew) res = await sb.from('drivers').insert(row).select('id').single();
+    else res = await sb.from('drivers').update(row).eq('id', d.id).select('id').single();
+    if (res.error) throw res.error;
+    await loadCore(['drivers']);
+    toast(isNew ? 'Driver added.' : 'Changes saved.', 'ok');
+    if (isNew) location.hash = '#/driver/' + res.data.id; else render();
+  });
+}
+
+async function quickDriverUpdate(d, patch, msg) {
+  const { error } = await sb.from('drivers').update(patch).eq('id', d.id);
+  if (error) return toast(errMsg(error), 'err');
+  await loadCore(['drivers']);
+  toast(msg, 'ok');
+  render();
+}
+
+async function deleteDriver(d) {
+  if (d.ban_count) return toast('This driver has ban records, so the driver cannot be deleted. Set them Inactive instead.', 'err');
+  if (!(await confirmBox(`Delete <b>${esc(d.full_name)}</b> permanently? The full record is kept in the activity log, but the driver will disappear from all lists. Usually it is better to set the driver <b>Inactive</b>.`, { ok: 'Delete driver', danger: true }))) return;
+  const { error } = await sb.from('drivers').delete().eq('id', d.id);
+  if (error) return toast(errMsg(error), 'err');
+  await loadCore(['drivers', 'joining']);
+  toast('Driver deleted.', 'ok');
+  location.hash = '#/drivers';
+}
+
+// ---------------------------------------------------------------- joining
+function joiningForm(j = {}, preset = {}) {
+  const isNew = !j.id;
+  const v = Object.assign({ visit_date: todayIST(), joining_status: 'new_enquiry', documents_submitted: [] }, preset, j);
+  const docs = v.documents_submitted || [];
+  const body = `<form class="form" novalidate>
+    ${field('Driver name', `<input name="full_name" required value="${val(v.full_name)}" autocomplete="off">`, { req: true })}
+    ${field('Mobile number', `<input name="mobile" value="${val(v.mobile)}" inputmode="tel" autocomplete="off">`)}
+    ${field('Vehicle category', selectHTML('category', catOptions(), v.category, { blank: 'Not decided yet' }))}
+    ${field('Date of office visit', `<input type="date" name="visit_date" value="${val(v.visit_date)}">`, { hint: v.visit_date_text ? 'Old sheet said: ' + esc(v.visit_date_text) : '' })}
+    ${field('Vehicle registration number', `<input name="vehicle_reg_no" value="${val(v.vehicle_reg_no)}" autocomplete="off">`)}
+    ${field('Driving licence status', selectHTML('dl_status', DL_STATUS.map((x) => [x, x]), v.dl_status, { blank: 'Not checked' }))}
+    <div class="f full"><span class="lab">Documents submitted</span><div class="checks">${DOCS.map((x) => `<label><input type="checkbox" name="doc" value="${esc(x)}" ${docs.includes(x) ? 'checked' : ''}> ${esc(x)}</label>`).join('')}</div></div>
+    ${field('Joining status', selectHTML('joining_status', JOIN_ORDER.filter((s) => s !== 'registered' || v.joining_status === 'registered').map((s) => [s, JOIN[s][0]]), v.joining_status, { req: true }), { req: true, hint: 'Use "Register as driver" on the record to move it to the driver database.' })}
+    ${field('Handled by', selectHTML('handled_by', staffOptions(v.handled_by), v.handled_by || (isNew ? S.me.staff_id : ''), { blank: 'Not recorded' }))}
+    ${field('Driver ID (if already issued)', `<input name="driver_uid" value="${val(v.driver_uid)}" inputmode="numeric">`)}
+    ${field('Follow-up date', `<input type="date" name="follow_up_date" value="${val(v.follow_up_date)}">`)}
+    ${field('Address', `<input name="address" value="${val(v.address)}">`, { full: true })}
+    ${field('Remarks / follow-up notes', `<textarea name="remarks">${val(v.remarks)}</textarea>`, { full: true })}
+  </form>`;
+  const m = openModal({
+    title: isNew ? 'New office visit / joining enquiry' : `Edit joining record – ${j.full_name}`, wide: true, body,
+    footer: `<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>${isNew ? 'Save visit' : 'Save changes'}</button>`
+  });
+  bindForm(m, async (fd, form) => {
+    const row = {};
+    ['full_name', 'mobile', 'category', 'visit_date', 'vehicle_reg_no', 'dl_status', 'joining_status', 'handled_by', 'driver_uid',
+      'follow_up_date', 'address', 'remarks'].forEach((k) => { const x = (fd[k] ?? '').trim(); row[k] = x === '' ? null : x; });
+    row.documents_submitted = $$('input[name=doc]:checked', form).map((c) => c.value);
+    const mk = mobileKey(row.mobile);
+    if (isNew && mk.length === 10) {
+      const reg = S.drivers.find((x) => x.mobile_digits === mk);
+      if (reg && !(await confirmBox(`This mobile number belongs to registered driver <b>${esc(reg.full_name)}</b> (${esc(reg.driver_uid || 'no ID')}, ${esc(CAT[reg.category])}). Save the visit anyway?`, { ok: 'Save anyway' }))) return false;
+    }
+    const res = isNew ? await sb.from('joining_requests').insert(row).select('id').single()
+      : await sb.from('joining_requests').update(row).eq('id', j.id).select('id').single();
+    if (res.error) throw res.error;
+    await loadCore(['joining']);
+    toast(isNew ? 'Visit recorded.' : 'Changes saved.', 'ok');
+    render();
+  });
+}
+
+function convertForm(j) {
+  const body = `<form class="form" novalidate>
+    <div class="full note">This creates <b>${esc(j.full_name)}</b> in the driver database with the name, mobile, vehicle number and remarks from this visit, and marks the visit as <b>Registered</b>.</div>
+    ${field('Jugnoo Driver ID', `<input name="driver_uid" required value="${val(j.driver_uid)}" inputmode="numeric">`, { req: true })}
+    ${field('Vehicle category', selectHTML('category', catOptions(), j.category, { req: true, blank: 'Choose category' }), { req: true })}
+    ${field('Registration date', `<input type="date" name="registration_date" value="${todayIST()}">`)}
+    ${field('Status', selectHTML('status', [['active', 'Active'], ['inactive', 'Inactive']], 'active'))}
+  </form>`;
+  const m = openModal({ title: 'Register as driver', body, footer: `<button class="btn" data-close>Cancel</button><button class="btn ok" data-submit>Register driver</button>` });
+  bindForm(m, async (fd) => {
+    const { data, error } = await sb.rpc('convert_joining_to_driver', {
+      p_joining_id: j.id, p_driver_uid: fd.driver_uid.trim(), p_category: fd.category,
+      p_registration_date: fd.registration_date || null, p_status: fd.status
+    });
+    if (error) throw error;
+    await loadCore(['drivers', 'joining']);
+    toast(`${j.full_name} is now a registered driver.`, 'ok');
+    location.hash = '#/driver/' + data.id;
+  });
+}
+
+function joiningDetail(j) {
+  const linked = j.converted_driver_id ? S.byId.get(j.converted_driver_id) : null;
+  const match = !linked && j.matching_driver_id ? S.byId.get(j.matching_driver_id) : null;
+  const kv = [
+    ['Mobile', esc(j.mobile || '—')], ['Category', j.category ? esc(CAT[j.category]) : 'Not decided'], ['Date of office visit', esc(fmtDate(j.visit_date) || j.visit_date_text || '—')],
+    ['Vehicle registration no.', esc(j.vehicle_reg_no || '—')], ['Driving licence', esc(j.dl_status || '—')],
+    ['Documents submitted', j.documents_submitted?.length ? esc(j.documents_submitted.join(', ')) : '—'],
+    ['Joining status', joinPill(j.joining_status)], ['Handled by', esc(j.handled_by_name || '—')], ['Driver ID', esc(j.driver_uid || '—')],
+    ['Follow-up date', esc(fmtDate(j.follow_up_date) || '—')], ['Address', esc(j.address || '—')],
+    ['Recorded', esc(fmtDateTime(j.created_at)) + (j.created_by_name ? ' by ' + esc(j.created_by_name) : j.source === 'import' ? ' (imported)' : '')]
+  ];
+  const body = `${linked ? `<div class="banner green">Registered as driver: <a href="#/driver/${linked.id}" data-close><b>${esc(linked.full_name)}</b> · ${esc(linked.driver_uid || '')}</a></div>` : ''}
+    ${match ? `<div class="banner amber">This mobile number matches registered driver <a href="#/driver/${match.id}" data-close><b>${esc(match.full_name)}</b></a>. It may be the same person.</div>` : ''}
+    <dl class="kv">${kv.map(([k, v]) => `<div><dt>${k}</dt><dd class="v" style="margin:0">${v}</dd></div>`).join('')}</dl>
+    ${j.remarks ? `<div style="margin-top:14px"><div class="small muted">Remarks / follow-up notes</div><div style="white-space:pre-wrap">${esc(j.remarks)}</div></div>` : ''}
+    ${j.original_data ? rawDetails(j.original_data) : ''}`;
+  const canConvert = !j.converted_driver_id && j.joining_status !== 'rejected';
+  const m = openModal({
+    title: j.full_name, wide: true, body,
+    footer: `${isAdmin() ? '<button class="btn danger" data-del>Delete</button>' : ''}<span style="flex:1"></span>
+      <button class="btn" data-edit>${ICON.edit} Edit</button>${canConvert ? '<button class="btn ok" data-conv>Register as driver</button>' : ''}`
+  });
+  m.el.querySelector('[data-edit]').onclick = () => { m.close(); joiningForm(j); };
+  const c = m.el.querySelector('[data-conv]'); if (c) c.onclick = () => { m.close(); convertForm(j); };
+  const del = m.el.querySelector('[data-del]');
+  if (del) del.onclick = async () => {
+    if (!(await confirmBox(`Delete the joining record of <b>${esc(j.full_name)}</b>? It is kept in the activity log.`, { danger: true, ok: 'Delete' }))) return;
+    const { error } = await sb.from('joining_requests').delete().eq('id', j.id);
+    if (error) return toast(errMsg(error), 'err');
+    m.close(); await loadCore(['joining']); toast('Joining record deleted.', 'ok'); render();
+  };
+}
+
+function rawDetails(od) {
+  const rows = od && od.rows ? od.rows : [];
+  if (!rows.length) return '';
+  return `<details class="raw" style="margin-top:16px"><summary>Original spreadsheet data (${rows.map((r) => esc(r.sheet) + ' row ' + r.row).join(', ')})</summary>
+    ${rows.map((r) => `<table><tr><td colspan="2"><b>${esc(r.sheet)} · row ${r.row}${r.list ? ' · ' + esc(r.list) : ''}</b></td></tr>${Object.entries(r.values || {}).map(([k, v]) => `<tr><td class="muted">${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table>`).join('')}</details>`;
+}
+
+// ---------------------------------------------------------------- bans
+function banForm(driver) {
+  let chosen = driver || null;
+  const files = []; // {file, type, url}
+  const body = `<form class="form" novalidate>
+    <div class="f full"><span class="lab">Driver <span class="req" style="color:var(--red)">*</span></span><div id="ban-driver"></div></div>
+    ${field('Ban date', `<input type="date" name="ban_date" required value="${todayIST()}">`, { req: true })}
+    ${field('Ban duration', selectHTML('duration', BAN_DURATIONS, '7', { req: true }), { req: true })}
+    <div class="f hidden" id="custom-days">${'<label>Number of days <span class="req">*</span></label><input type="number" name="custom_days" min="1" max="3650" inputmode="numeric">'}</div>
+    <div class="f"><span class="lab">Ban expiry date</span><div id="expiry" class="v" style="height:40px;display:flex;align-items:center;font-weight:600"></div></div>
+    ${field('Ban reason', selectHTML('reason_category', BAN_REASONS.map((x) => [x, x]), '', { req: true, blank: 'Choose a reason' }), { req: true })}
+    ${field('Short reason', `<input name="reason" required maxlength="200" placeholder="e.g. Rude to customer on 20 Dec ride">`, { req: true, full: true })}
+    ${field('Detailed explanation', `<textarea name="details" placeholder="What happened, who complained, ride details…"></textarea>`, { full: true })}
+    <div class="f full"><span class="lab">Supporting evidence</span>
+      <label class="drop" id="drop"><input type="file" id="ev-input" multiple accept="image/*,application/pdf,video/mp4,audio/*,.doc,.docx,.xls,.xlsx,.txt" hidden>
+        <b>Tap to add screenshots or documents</b><br><span class="small">or drop files here · images, PDF, audio, video · up to 25 MB each</span></label>
+      <div class="files" id="ev-list"></div></div>
+    <div class="f full"><label class="switch"><input type="checkbox" name="no_evidence" id="no-ev"> <span><b>Evidence is not available</b><br><span class="small muted">The ban is recorded with a clear "No evidence" mark.</span></span></label></div>
+    <div class="f full hidden" id="no-ev-note"><label>Why is there no evidence?</label><input name="no_evidence_note" placeholder="e.g. Customer complained by phone"></div>
+    <div class="full note">The ban is saved as <b>Pending Verification</b>. A Manager or Admin${S.settings?.require_independent_ban_verifier ? ' other than you' : ''} must verify it. Once saved, the ban details cannot be edited or deleted.</div>
+  </form>`;
+  const m = openModal({ title: 'Record a driver ban', wide: true, body, footer: `<button class="btn" data-close>Cancel</button><button class="btn danger" data-submit>Record ban</button>` });
+  const form = m.el.querySelector('form');
+  const box = m.el.querySelector('#ban-driver');
+  const showChosen = () => {
+    if (!chosen) { mountPicker(box, (d) => { chosen = d; showChosen(); }); return; }
+    box.innerHTML = `<div class="chosen"><div style="flex:1">${driverLine(chosen)} ${driverBanBadge(chosen)}</div>${driver ? '' : '<button type="button" class="btn sm" id="chg">Change</button>'}</div>`;
+    const c = box.querySelector('#chg'); if (c) c.onclick = () => { chosen = null; showChosen(); };
+  };
+  showChosen();
+  const upd = () => {
+    const dur = form.duration.value;
+    m.el.querySelector('#custom-days').classList.toggle('hidden', dur !== 'custom');
+    const days = dur === 'custom' ? parseInt(form.custom_days.value, 10) : dur === 'perm' ? null : parseInt(dur, 10);
+    const start = form.ban_date.value;
+    m.el.querySelector('#expiry').innerHTML = dur === 'perm' ? 'Permanent – no expiry' : (start && days ? `${fmtDate(addDays(start, days))} <span class="muted small" style="margin-left:6px">(driver can work again from this date)</span>` : '—');
+  };
+  form.addEventListener('input', upd); upd();
+  form.no_evidence.addEventListener('change', () => m.el.querySelector('#no-ev-note').classList.toggle('hidden', !form.no_evidence.checked));
+
+  const list = m.el.querySelector('#ev-list');
+  const drawFiles = () => {
+    list.innerHTML = files.map((f, i) => `<div class="file-row"><div class="th">${f.url ? `<img src="${f.url}" alt="">` : esc(extOf(f.file.name))}</div>
+      <div><b class="small" style="word-break:break-all">${esc(f.file.name)}</b><div class="small muted">${fileSize(f.file.size)}</div></div>
+      <select data-i="${i}" aria-label="Evidence type">${EVIDENCE_TYPES.map((t) => `<option ${t === f.type ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+      <button type="button" class="x" data-rm="${i}" aria-label="Remove">×</button></div>`).join('');
+  };
+  const addFiles = (fl) => {
+    for (const f of fl) {
+      if (f.size > 25 * 1024 * 1024) { toast(`${f.name} is larger than 25 MB.`, 'err'); continue; }
+      files.push({ file: f, type: /image/.test(f.type) ? 'Customer complaint screenshot' : 'Other document', url: /^image\/(png|jpe?g|webp|gif)/.test(f.type) ? URL.createObjectURL(f) : null });
+    }
+    if (files.length) { form.no_evidence.checked = false; m.el.querySelector('#no-ev-note').classList.add('hidden'); }
+    drawFiles();
+  };
+  m.el.querySelector('#ev-input').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
+  const drop = m.el.querySelector('#drop');
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); addFiles(e.dataTransfer.files); });
+  list.addEventListener('change', (e) => { const s = e.target.closest('select'); if (s) files[+s.dataset.i].type = s.value; });
+  list.addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { files.splice(+b.dataset.rm, 1); drawFiles(); } });
+
+  bindForm(m, async (fd) => {
+    if (!chosen) throw new Error('Choose the driver to ban.');
+    const dur = fd.duration;
+    let days = null, label = 'Permanent';
+    if (dur === 'custom') {
+      days = parseInt(fd.custom_days, 10);
+      if (!days || days < 1) throw new Error('Enter the number of days for the ban.');
+      label = plural(days, 'day');
+    } else if (dur !== 'perm') { days = parseInt(dur, 10); label = BAN_DURATIONS.find(([k]) => k === dur)[1].replace(/\s*\(.*\)/, ''); }
+    if (!files.length && !fd.no_evidence) throw new Error('Add evidence, or tick "Evidence is not available".');
+    if (chosen.ban_state === 'active' || chosen.ban_state === 'pending_verification') {
+      if (!(await confirmBox(`${esc(chosen.full_name)} already has ${chosen.ban_state === 'active' ? 'an active ban' : 'a ban waiting for verification'}. Record another ban?`, { ok: 'Record another ban', danger: true }))) return false;
+    }
+    const { data: ban, error } = await sb.from('bans').insert({
+      driver_id: chosen.id, ban_date: fd.ban_date, duration_days: days, duration_label: label,
+      reason_category: fd.reason_category, reason: fd.reason.trim(), details: (fd.details || '').trim() || null,
+      no_evidence_note: fd.no_evidence ? ((fd.no_evidence_note || '').trim() || 'Evidence not available') : null
+    }).select('*').single();
+    if (error) throw error;
+    const failed = await uploadEvidence(ban.id, files);
+    await reloadBans();
+    if (failed.length) {
+      toast(`Ban #${ban.ban_no} recorded, but ${failed.length} file(s) did not upload. Open the ban and add them again.`, 'err');
+    } else toast(`Ban #${ban.ban_no} recorded. It now needs verification.`, 'ok');
+    render();
+  });
+}
+
+async function uploadEvidence(banId, files, note) {
+  const failed = [];
+  for (const f of files) {
+    const path = `${banId}/${uid()}-${safeFileName(f.file.name)}`;
+    try {
+      const up = await sb.storage.from('ban-evidence').upload(path, f.file, { upsert: false, contentType: f.file.type || 'application/octet-stream' });
+      if (up.error) throw up.error;
+      const { error } = await sb.from('ban_evidence').insert({
+        ban_id: banId, evidence_type: f.type, file_path: path, file_name: f.file.name,
+        mime_type: f.file.type || null, size_bytes: f.file.size, note: note || null
+      });
+      if (error) throw error;
+    } catch (e) { console.error(e); failed.push(f.file.name + ': ' + errMsg(e)); }
+  }
+  return failed;
+}
+
+async function banDetail(banId) {
+  const b = S.bans.find((x) => x.id === banId);
+  if (!b) return toast('Ban not found.', 'err');
+  const [{ data: ev, error }, unb] = [await sb.from('ban_evidence_v').select('*').eq('ban_id', banId).order('uploaded_at'), S.unbans.filter((u) => u.ban_id === banId)];
+  if (error) return toast(errMsg(error), 'err');
+  let urls = {};
+  try { urls = ev.length ? await signedUrls(ev.map((e) => e.file_path)) : {}; } catch (e) { toast('Could not load evidence previews: ' + errMsg(e), 'err'); }
+  const eff = b.effective_status;
+  const selfBan = b.banned_by === S.me.staff_id && S.settings?.require_independent_ban_verifier;
+  const kv = [
+    ['Driver', `<a href="#/driver/${b.driver_id}" data-close>${esc(b.driver_name)}</a>`], ['Driver ID', esc(b.driver_uid || '—')],
+    ['Mobile', esc(b.driver_mobile || '—')], ['Category', esc(CAT[b.driver_category])],
+    ['Ban date', esc(fmtDate(b.ban_date))], ['Duration', esc(b.duration_label)],
+    ['Ban expiry date', b.expiry_date ? esc(fmtDate(b.expiry_date)) : 'Permanent'], ['Reason', esc(b.reason_category)],
+    ['Banned by', esc(b.banned_by_name)], ['Recorded at', esc(fmtDateTime(b.created_at))],
+    ['Verification', b.verified_at ? `${b.status === 'rejected' && !b.closed_at ? 'Rejected' : 'Verified'} by ${esc(b.verified_by_name)} · ${esc(fmtDateTime(b.verified_at))}` : 'Not verified yet'],
+    ['Current ban status', banPill(eff)]
+  ];
+  const body = `
+    <dl class="kv">${kv.map(([k, v]) => `<div><dt>${k}</dt><dd class="v" style="margin:0">${v}</dd></div>`).join('')}</dl>
+    <div style="margin-top:14px"><div class="small muted">Short reason</div><div><b>${esc(b.reason)}</b></div></div>
+    ${b.details ? `<div style="margin-top:10px"><div class="small muted">Detailed explanation</div><div style="white-space:pre-wrap">${esc(b.details)}</div></div>` : ''}
+    ${b.verification_note ? `<div style="margin-top:10px"><div class="small muted">Verifier's note</div><div>${esc(b.verification_note)}</div></div>` : ''}
+    ${b.closed_at ? `<div style="margin-top:10px" class="note"><b>${b.status === 'unbanned' ? 'Unbanned' : 'Cancelled'}</b> by ${esc(b.closed_by_name)} on ${esc(fmtDateTime(b.closed_at))}: ${esc(b.close_reason)}</div>` : ''}
+    <div class="sec-title"><h3>Evidence (${ev.length})</h3><button class="btn sm" data-addev>${ICON.plus} Add evidence</button></div>
+    ${ev.length ? evidenceGrid(ev, urls) : `<div class="note">${b.no_evidence_note ? '<b>No evidence available.</b> ' + esc(b.no_evidence_note) : 'No evidence uploaded.'}</div>`}
+    ${unb.length ? `<div class="sec-title"><h3>Unban history</h3></div>${unb.map((u) => `<div class="note" style="margin-bottom:6px">${pill(u.approval_status === 'approved' ? 'Approved' : u.approval_status === 'pending' ? 'Waiting for approval' : 'Rejected', u.approval_status === 'approved' ? 'green' : u.approval_status === 'pending' ? 'amber' : 'red')}
+      Unban date ${esc(fmtDate(u.unban_date))} · recorded by ${esc(u.requested_by_name)}${u.approved_by_name ? ' · decided by ' + esc(u.approved_by_name) : ''}<br>${esc(u.reason)}${u.decision_note ? '<br><i>' + esc(u.decision_note) + '</i>' : ''}</div>`).join('')}` : ''}
+    ${eff === 'pending_verification' && isManager() ? `<div class="sec-title"><h3>Verify this ban</h3></div>
+      ${selfBan ? '<div class="note">You recorded this ban, so another Manager or Admin must verify it.</div>' : `<div class="f"><label>Note (required when rejecting)</label><textarea id="vnote" placeholder="e.g. Checked the screenshots and spoke to the customer"></textarea></div>`}` : ''}`;
+  const pendingUnban = unb.find((u) => u.approval_status === 'pending');
+  const btns = [];
+  if (eff === 'pending_verification' && isManager() && !selfBan) btns.push('<button class="btn" data-rej>Reject ban</button><button class="btn ok" data-ok>Confirm / approve ban</button>');
+  if (['active', 'scheduled', 'expired'].includes(eff) && b.status === 'verified') {
+    if (isManager()) btns.push('<button class="btn" data-cancel>Cancel ban (recorded by mistake)</button>');
+    if (!pendingUnban && (isManager() || S.settings?.staff_can_request_unban)) btns.push(`<button class="btn primary" data-unban>${isManager() ? 'Unban driver' : 'Request unban'}</button>`);
+  }
+  if (pendingUnban && isManager()) btns.push('<button class="btn primary" data-decide>Decide unban request</button>');
+  const m = openModal({ title: `Ban #${b.ban_no} – ${b.driver_name}`, wide: true, body, footer: `<button class="btn" data-close>Close</button>${btns.join('')}` });
+  m.el.addEventListener('click', (e) => { const t = e.target.closest('[data-act="view-ev"]'); if (t) openViewer(ev, +t.dataset.i, urls); });
+  const on = (sel, fn) => { const el = m.el.querySelector(sel); if (el) el.onclick = fn; };
+  const decide = async (approve) => {
+    const note = (m.el.querySelector('#vnote') || {}).value || '';
+    if (!approve && !note.trim()) return toast('Write why the ban is rejected.', 'err');
+    const { error: e } = await sb.rpc('verify_ban', { p_ban_id: b.id, p_approve: approve, p_note: note.trim() || null });
+    if (e) return toast(errMsg(e), 'err');
+    await reloadBans(); m.close(); toast(approve ? 'Ban verified.' : 'Ban rejected.', 'ok'); render();
+  };
+  on('[data-ok]', () => decide(true));
+  on('[data-rej]', () => decide(false));
+  on('[data-unban]', () => { m.close(); unbanForm(b); });
+  on('[data-decide]', () => { m.close(); unbanDecision(pendingUnban); });
+  on('[data-addev]', () => { m.close(); addEvidenceForm(b); });
+  on('[data-cancel]', () => {
+    m.close();
+    const c = openModal({
+      title: `Cancel ban #${b.ban_no}`, body: `<form class="form"><div class="full note">Use this only when the ban was recorded by mistake. The ban stays in the history marked <b>Rejected / Cancelled</b>.</div>${field('Why is it being cancelled?', '<textarea name="reason" required></textarea>', { full: true, req: true })}</form>`,
+      footer: '<button class="btn" data-close>Back</button><button class="btn danger" data-submit>Cancel ban</button>'
+    });
+    bindForm(c, async (fd) => {
+      const { error: e } = await sb.rpc('cancel_ban', { p_ban_id: b.id, p_reason: fd.reason });
+      if (e) throw e;
+      await reloadBans(); toast('Ban cancelled.', 'ok'); render();
+    });
+  });
+}
+
+function addEvidenceForm(b) {
+  const files = [];
+  const m = openModal({
+    title: `Add evidence – Ban #${b.ban_no}`, wide: true,
+    body: `<form class="form"><div class="f full"><label class="drop"><input type="file" id="ev2" multiple hidden accept="image/*,application/pdf,video/mp4,audio/*,.doc,.docx,.xls,.xlsx,.txt"><b>Tap to choose files</b></label><div class="files" id="l2"></div></div>
+      ${field('Note (optional)', '<input name="note">', { full: true })}</form>`,
+    footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>Upload</button>'
+  });
+  const l = m.el.querySelector('#l2');
+  const draw = () => { l.innerHTML = files.map((f, i) => `<div class="file-row"><div class="th">${esc(extOf(f.file.name))}</div><div class="small"><b>${esc(f.file.name)}</b><br>${fileSize(f.file.size)}</div><select data-i="${i}">${EVIDENCE_TYPES.map((t) => `<option ${t === f.type ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select><button type="button" class="x" data-rm="${i}">×</button></div>`).join(''); };
+  m.el.querySelector('#ev2').addEventListener('change', (e) => { for (const f of e.target.files) files.push({ file: f, type: /image/.test(f.type) ? 'Customer complaint screenshot' : 'Other document' }); e.target.value = ''; draw(); });
+  l.addEventListener('change', (e) => { const s = e.target.closest('select'); if (s) files[+s.dataset.i].type = s.value; });
+  l.addEventListener('click', (e) => { const r = e.target.closest('[data-rm]'); if (r) { files.splice(+r.dataset.rm, 1); draw(); } });
+  bindForm(m, async (fd) => {
+    if (!files.length) throw new Error('Choose at least one file.');
+    const failed = await uploadEvidence(b.id, files, fd.note);
+    await reloadBans();
+    if (failed.length) throw new Error('Some files failed: ' + failed.join('; '));
+    toast('Evidence added.', 'ok');
+    banDetail(b.id);
+  });
+}
+
+// ---------------------------------------------------------------- unbans
+function unbanForm(b) {
+  const auto = isManager();
+  const m = openModal({
+    title: auto ? `Unban ${b.driver_name}` : `Request unban – ${b.driver_name}`,
+    body: `<form class="form">
+      <div class="full note">Ban #${b.ban_no} · ${esc(b.reason_category)} – ${esc(b.reason)} · banned on ${esc(fmtDate(b.ban_date))} by ${esc(b.banned_by_name)}.<br>The original ban record is kept permanently.</div>
+      ${field('Unban date', `<input type="date" name="unban_date" required value="${todayIST()}">`, { req: true })}
+      ${field('Approval', auto ? '<div class="v" style="height:40px;display:flex;align-items:center">Approved by you</div>' : '<div class="v" style="height:40px;display:flex;align-items:center">Will wait for a Manager / Admin</div>')}
+      ${field('Unban reason / remarks', '<textarea name="reason" required placeholder="e.g. Paid fine, apologised to customer"></textarea>', { full: true, req: true })}
+    </form>`,
+    footer: `<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>${auto ? 'Unban driver' : 'Send request'}</button>`
+  });
+  bindForm(m, async (fd) => {
+    const { error } = await sb.rpc('request_unban', { p_ban_id: b.id, p_reason: fd.reason, p_unban_date: fd.unban_date });
+    if (error) throw error;
+    await reloadBans();
+    toast(auto ? `${b.driver_name} has been unbanned.` : 'Unban request sent for approval.', 'ok');
+    render();
+  });
+}
+
+function unbanDecision(u) {
+  const self = u.requested_by === S.me.staff_id && S.settings?.require_independent_ban_verifier;
+  const m = openModal({
+    title: `Unban request – ${u.driver_name}`,
+    body: `<form class="form"><div class="full note">Requested by <b>${esc(u.requested_by_name)}</b> on ${esc(fmtDateTime(u.created_at))} for ban #${u.ban_no} (${esc(u.original_ban_reason)}, banned ${esc(fmtDate(u.original_ban_date))}).<br>Unban date: <b>${esc(fmtDate(u.unban_date))}</b><br>Reason: ${esc(u.reason)}</div>
+      ${self ? '<div class="full err">You made this request, so another Manager or Admin must decide it.</div>' : field('Note (required when rejecting)', '<textarea name="note"></textarea>', { full: true })}</form>`,
+    footer: `<button class="btn" data-close>Close</button>${self ? '' : '<button class="btn" data-no>Reject</button><button class="btn ok" data-submit>Approve unban</button>'}`
+  });
+  if (self) return;
+  const go = async (approve) => {
+    const note = m.el.querySelector('textarea[name=note]').value.trim();
+    if (!approve && !note) return toast('Write why the unban is rejected.', 'err');
+    const { error } = await sb.rpc('decide_unban', { p_unban_id: u.id, p_approve: approve, p_note: note || null });
+    if (error) return toast(errMsg(error), 'err');
+    await reloadBans(); m.close(); toast(approve ? 'Unban approved.' : 'Unban rejected.', 'ok'); render();
+  };
+  m.el.querySelector('[data-submit]').onclick = () => go(true);
+  m.el.querySelector('[data-no]').onclick = () => go(false);
+}
+
+// ---------------------------------------------------------------- staff
+function staffForm(s = {}) {
+  const isNew = !s.id;
+  const linked = !!s.user_id;
+  const m = openModal({
+    title: isNew ? 'Add staff member' : `Edit ${s.full_name}`,
+    body: `<form class="form">
+      ${field('Full name', `<input name="full_name" required value="${val(s.full_name)}">`, { req: true })}
+      ${field('Login email', `<input type="email" name="email" value="${val(s.email)}" ${linked ? 'readonly' : ''}>`, { hint: linked ? 'This person already has a login.' : 'They create their login with this exact email.' })}
+      ${field('Role', selectHTML('role', [['staff', 'Staff'], ['manager', 'Manager'], ['admin', 'Admin']], s.role || 'staff', { req: true }), { req: true })}
+      ${field('Phone', `<input name="phone" value="${val(s.phone)}">`)}
+      ${!isNew ? `<div class="f full"><label class="switch"><input type="checkbox" name="is_active" ${s.is_active ? 'checked' : ''}> <span><b>Account active</b><br><span class="small muted">Switch off to block this person from the system. Their history stays.</span></span></label></div>` : ''}
+      <div class="full note"><b>Staff</b> can add/edit drivers and joining records, record bans with evidence, and request unbans. <b>Managers</b> also verify or reject bans and approve unbans. <b>Admins</b> also manage staff, settings, imports and backups.</div>
+    </form>`,
+    footer: `<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>${isNew ? 'Add staff member' : 'Save'}</button>`
+  });
+  bindForm(m, async (fd) => {
+    const row = { full_name: fd.full_name.trim(), role: fd.role, phone: (fd.phone || '').trim() || null };
+    if (!linked) row.email = (fd.email || '').trim().toLowerCase() || null;
+    if (!isNew) row.is_active = !!fd.is_active;
+    const res = isNew ? await sb.from('staff_members').insert(row) : await sb.from('staff_members').update(row).eq('id', s.id);
+    if (res.error) throw res.error;
+    await loadCore(['staff']);
+    toast('Saved.', 'ok'); render();
+  });
+}
+
+function passwordForm() {
+  const m = openModal({
+    title: 'Change my password',
+    body: `<form class="form">${field('New password', '<input type="password" name="p1" required minlength="8" autocomplete="new-password">', { req: true, full: true, hint: 'At least 8 characters.' })}
+      ${field('Type it again', '<input type="password" name="p2" required minlength="8" autocomplete="new-password">', { req: true, full: true })}</form>`,
+    footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>Change password</button>'
+  });
+  bindForm(m, async (fd) => {
+    if (fd.p1 !== fd.p2) throw new Error('The two passwords are different.');
+    const { error } = await sb.auth.updateUser({ password: fd.p1 });
+    if (error) throw error;
+    toast('Password changed.', 'ok');
+  });
+}
