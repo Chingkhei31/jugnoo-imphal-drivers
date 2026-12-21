@@ -54,6 +54,29 @@
     }
     return rows;
   }
+  // Fill colour of a cell (needs cellStyles when reading). Returns e.g. "00FF00", or null for none/white.
+  function cellFill(XLSX, ws, r, c) {
+    const cell = ws[XLSX.utils.encode_cell({ r, c })];
+    const s = cell && cell.s;
+    if (!s || s.patternType !== 'solid' || !s.fgColor || !s.fgColor.rgb) return null;
+    const rgb = String(s.fgColor.rgb).slice(-6).toUpperCase();
+    return rgb === 'FFFFFF' ? null : rgb;
+  }
+  function colourName(rgb) {
+    if (!rgb) return null;
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(rgb.slice(i, i + 2), 16));
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    let name;
+    if (mx - mn < 24) name = mx > 200 ? 'Light grey' : 'Grey';
+    else if (g > r + 24 && g > b + 24) name = 'Green';
+    else if (r > 200 && g > 200 && b < 0.85 * g) name = 'Yellow';
+    else if (r > g + 24 && r > b + 24) name = (g > 0.5 * r && b < 0.45 * r) ? 'Orange' : (b > 0.6 * r ? 'Pink' : 'Red');
+    else if (b > r + 24 && b > g + 24) name = r > g + 24 ? 'Purple' : 'Blue';
+    else if (r > g + 24 && b > g + 24) name = 'Purple';
+    else if (g > r + 24 && b > r + 24) name = 'Blue';
+    else name = 'Coloured';
+    return name + ' (#' + rgb + ')';
+  }
 
   // ---------- value helpers ----------
   function digitsOf(v) { return asText(v).replace(/\D/g, ''); }
@@ -346,9 +369,14 @@
           notes.push((i === b.selCol ? 'Select: ' : '') + t);
         });
         if (visitText) notes.unshift('Date written as: ' + visitText);
+        // row colour in the sheet (the office uses green for people who joined)
+        let fill = null;
+        for (const ci of [b.nameCol, b.phoneCol, b.idCol]) { if (ci != null && (fill = cellFill(XLSX, ws, row.n - 1, ci))) break; }
+        const colour = colourName(fill);
+        if (colour) raw['Colour in sheet'] = colour;
         const rec = {
           sheet: sheetName, row_number: row.n, block: (b.cat ? b.cat : 'list') + ' list (column ' + colLetter(b.nameCol) + ')',
-          raw, issues, extraNotes: [],
+          raw, issues, extraNotes: [], colour, green: !!colour && /^Green/.test(colour),
           joining: {
             full_name: name || '(name missing)', mobile: mob.mobile, category: b.cat, category_note: null,
             visit_date: visitDate, visit_date_text: visitDate ? null : (visitText || null),
@@ -470,7 +498,7 @@
       jGroups.get(k).push(r);
     }
     const joiningOut = []; const jDup = [];
-    let linked = 0;
+    let linked = 0, greenCount = 0, greenNoDriver = 0;
     jOrder.forEach((k, idx) => {
       const g = jGroups.get(k);
       const first = g[0];
@@ -497,12 +525,19 @@
         }
       }
       const key = 'j' + idx;
-      j.joining_status = drv ? 'registered' : 'new_enquiry';
+      const green = g.some((x) => x.green);
+      j.joining_status = drv || green ? 'registered' : 'new_enquiry';
       if (drv) linked++;
+      if (green) greenCount++;
+      if (green && !drv) {
+        greenNoDriver++;
+        j.remarks = [j.remarks, 'Marked green (joined) in the office-visit sheet'].filter(Boolean).join(' | ');
+        issues.push('Marked green (joined) in the office-visit sheet, but no matching driver was found in the driver tabs; use "Register as driver" to create the profile');
+      }
       joiningOut.push(Object.assign(j, {
         key, link_driver_key: drv ? drv.key : null, linked_by: how,
         source_sheet: first.sheet, source_row: first.row_number,
-        original_data: { rows: g.map((x) => ({ sheet: x.sheet, row: x.row_number, list: x.block, values: x.raw })) },
+        original_data: { rows: g.map((x) => Object.assign({ sheet: x.sheet, row: x.row_number, list: x.block, values: x.raw }, x.colour ? { colour: x.colour } : {})) },
         issues
       }));
       g.forEach((x, i) => rowsOut.push({
@@ -530,7 +565,9 @@
         drivers: driverOut.length,
         joining: joiningOut.length,
         joining_linked_to_registered_driver: linked,
-        joining_not_yet_registered: joiningOut.length - linked,
+        joining_marked_joined_green: greenCount,
+        joining_joined_without_driver_profile: greenNoDriver,
+        joining_not_yet_registered: joiningOut.filter((j) => j.joining_status !== 'registered').length,
         duplicate_rows_merged: rowsOut.filter((r) => r.outcome === 'duplicate').length,
         empty_rows: rowsOut.filter((r) => r.outcome === 'blank').length,
         drivers_with_issues: driverOut.filter((d) => d.issues.length).length,
@@ -570,7 +607,7 @@
   const CATL = { bike: 'Bike', taxi_comfort: 'Taxi / Comfort', pocket: 'Pocket', e_auto: 'E-Auto', e_rickshaw: 'E-Rickshaw' };
 
   function parseWorkbook(XLSX, data, fileName, staffNames) {
-    const wb = XLSX.read(data, { type: data instanceof ArrayBuffer ? 'array' : 'buffer', cellDates: false, cellNF: true });
+    const wb = XLSX.read(data, { type: data instanceof ArrayBuffer ? 'array' : 'buffer', cellDates: false, cellNF: true, cellStyles: true });
     return build(XLSX, wb, fileName, staffNames);
   }
 
