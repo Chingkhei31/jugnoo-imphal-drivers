@@ -283,3 +283,9 @@ details.raw td{padding:4px 10px 4px 0;vertical-align:top}
 .photo-more{display:grid;gap:8px;min-width:200px;flex:1}
 .mini-photos{display:flex;flex-wrap:wrap;gap:8px}
 @media (max-width:640px){.pth.lg{width:96px;height:96px}.photo-row{gap:16px}}
+
+/* unban due strip */
+.due-strip{display:flex;gap:10px;align-items:center;background:var(--amber-bg);color:var(--amber);border-bottom:1px solid #f4d39a;padding:10px 24px;font-size:14px;text-decoration:none!important}
+.due-strip:hover{background:#ffe9bf}
+.due-strip svg{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:2}
+@media (max-width:900px){.due-strip{padding:10px 14px;font-size:13.5px}}
