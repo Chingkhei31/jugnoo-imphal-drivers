@@ -34,7 +34,9 @@ const BAN_DURATIONS = [['1', '1 day'], ['3', '3 days'], ['7', '7 days'], ['15', 
 const EVIDENCE_TYPES = ['Customer complaint screenshot', 'Driver conversation screenshot', 'Ride cancellation record',
   'Payment-related evidence', 'Other document'];
 const DOCS = ['Driving Licence', 'RC (Registration Certificate)', 'Aadhaar Card', 'PAN Card', 'Vehicle Insurance',
-  'Pollution Certificate (PUC)', 'Vehicle Permit', 'Bank Passbook / Details', 'Driver Photo', 'Vehicle Photo', 'Police Verification'];
+  'Pollution Certificate (PUC)', 'Vehicle Permit', 'Bank Passbook / Details', 'Driver Profile Photo', 'Vehicle Photo', 'Police Verification'];
+// photo slots on every driver: the main one of each is shown in the driver list
+const PHOTO_SLOT = { driver: 'Driver Profile Photo', vehicle: 'Vehicle Photo' };
 const DL_STATUS = ['Valid licence', 'Learner licence', 'Expired', 'Not available', 'To be checked'];
 const ROLE = { admin: 'Admin', manager: 'Manager', staff: 'Staff' };
 
@@ -51,7 +53,9 @@ const ACTION_LABEL = {
   'unban.requested': 'Unban requested', 'unban.approved': 'Unban approved', 'unban.rejected': 'Unban rejected',
   'staff.created': 'Staff added', 'staff.updated': 'Staff changed', 'staff.login_linked': 'Staff login created',
   'staff.login_reset': 'Staff login reset', 'settings.updated': 'Settings changed', 'import.completed': 'Spreadsheet imported',
-  'file.uploaded': 'Document uploaded', 'file.removed': 'Document removed'
+  'file.uploaded': 'Document uploaded', 'file.removed': 'Document removed',
+  'photo.driver': 'Driver photo', 'photo.vehicle': 'Vehicle photo',
+  'vehicle_model.added': 'Vehicle model added', 'vehicle_model.updated': 'Vehicle model changed'
 };
 
 // ---------------------------------------------------------------- helpers
@@ -133,7 +137,9 @@ const ICON = {
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   dl: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
   menu: '<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
-  edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>'
+  edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+  person: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20.5c1-4 4-6 7.5-6s6.5 2 7.5 6"/></svg>',
+  car: '<svg viewBox="0 0 24 24"><path d="M3.5 16.5v-3.8l2-5.2c.3-.7.9-1 1.6-1h9.8c.7 0 1.3.3 1.6 1l2 5.2v3.8"/><path d="M3.5 12.7h17M3.5 16.5h17"/><circle cx="7.5" cy="17.5" r="1.8"/><circle cx="16.5" cy="17.5" r="1.8"/></svg>'
 };
 
 // ---------------------------------------------------------------- state
@@ -156,7 +162,7 @@ function errMsg(e) {
 }
 
 async function loadCore(parts) {
-  const want = parts || ['staff', 'settings', 'drivers', 'joining', 'bans', 'unbans'];
+  const want = parts || ['staff', 'settings', 'drivers', 'joining', 'bans', 'unbans', 'vehicle_models'];
   // bans change the driver list (ban badges), so they always come together
   if (want.includes('bans') && !want.includes('drivers')) want.push('drivers');
   const d = await api('bootstrap', { parts: want });
@@ -360,7 +366,9 @@ const DRIVER_EXPORT = [
   ['Verified By', (d) => d.verified_by_name], ['Verification Date', (d) => d.verification_date],
   ['Physical Verification', (d) => d.physical_verification], ['Digital Verification', (d) => d.digital_verification],
   ['Ban Status', (d) => d.ban_state ? (BAN[d.ban_state] || ['No current ban'])[0] : ''], ['Total Bans', (d) => d.ban_count],
-  ['Vehicle Reg No', (d) => d.vehicle_reg_no], ['Vehicle Ownership', (d) => d.vehicle_ownership],
+  ['Vehicle Reg No', (d) => d.vehicle_reg_no], ['Vehicle Make', (d) => d.vehicle_make], ['Vehicle Model', (d) => d.vehicle_model],
+  ['Vehicle Colour', (d) => d.vehicle_colour], ['Vehicle Model Year', (d) => d.vehicle_year], ['Vehicle Ownership', (d) => d.vehicle_ownership],
+  ['Driver Photo', (d) => d.photo_file_id ? 'Yes' : 'No'], ['Vehicle Photo', (d) => d.vehicle_photo_file_id ? 'Yes' : 'No'],
   ['HQ Suspension Status', (d) => d.hq_suspension_status], ['Call Status', (d) => d.call_status], ['Call Dates', (d) => d.call_dates],
   ['Office Visit', (d) => d.office_visit], ['Timeline Days', (d) => d.timeline_days], ['Remarks', (d) => d.remarks],
   ['Added By', (d) => d.created_by_name], ['Source', (d) => d.source + (d.source_sheet ? ` (${d.source_sheet} row ${d.source_row})` : '')],
@@ -379,14 +387,16 @@ function evidenceGrid(list, urls) {
     <div class="cap"><b>${esc(e.evidence_type || e.doc_type)}</b>${esc(fmtDate(dateOfTs(e.uploaded_at)))} · ${esc(e.uploaded_by_name || staffName(e.uploaded_by))}${e.size_bytes ? ' · ' + esc(fileSize(e.size_bytes)) : ''}</div></button>`).join('')}</div>`;
 }
 // Full-screen preview with download. onRemove(file) is offered to Admins for documents.
-function openViewer(list, i, urls, onRemove) {
+// extras: [{ label, show(file) → bool, run(file, close) }] – more buttons in the top bar
+function openViewer(list, i, urls, onRemove, { extras = [] } = {}) {
   let cur = i;
   const show = async (k) => {
     cur = k;
     const e = list[k];
-    const head = `<div class="viewer-top"><div><b>${esc(e.evidence_type || e.doc_type)}</b> · ${esc(e.file_name)}<div class="small" style="color:#b9c0cc">${e.size_bytes ? esc(fileSize(e.size_bytes)) + ' · ' : ''}Uploaded ${esc(fmtDateTime(e.uploaded_at))} by ${esc(e.uploaded_by_name || staffName(e.uploaded_by))}${e.note ? ' · ' + esc(e.note) : ''}</div></div>
+    const more = extras.map((x, n) => (!x.show || x.show(e)) ? `<button class="btn sm" data-extra="${n}">${esc(x.label)}</button>` : '').join('');
+    const head = `<div class="viewer-top"><div><b>${esc(e.evidence_type || e.doc_type)}</b>${e.is_main ? ' <span class="pill green">Main photo</span>' : ''} · ${esc(e.file_name)}<div class="small" style="color:#b9c0cc">${e.size_bytes ? esc(fileSize(e.size_bytes)) + ' · ' : ''}Uploaded ${esc(fmtDateTime(e.uploaded_at))} by ${esc(e.uploaded_by_name || staffName(e.uploaded_by))}${e.note ? ' · ' + esc(e.note) : ''}</div></div>
       ${list.length > 1 ? `<button class="btn sm" data-k="${(k - 1 + list.length) % list.length}">‹</button><span class="small">${k + 1} / ${list.length}</span><button class="btn sm" data-k="${(k + 1) % list.length}">›</button>` : ''}
-      <button class="btn sm" data-dl>${ICON.dl} Download</button>${onRemove && e.kind !== 'ban_evidence' && isAdmin() ? '<button class="btn sm danger" data-rm>Remove</button>' : ''}<button class="x" data-x aria-label="Close">×</button></div>`;
+      ${more}<button class="btn sm" data-dl>${ICON.dl} Download</button>${onRemove && e.kind !== 'ban_evidence' && isAdmin() ? '<button class="btn sm danger" data-rm>Remove</button>' : ''}<button class="x" data-x aria-label="Close">×</button></div>`;
     v.innerHTML = head + `<div class="viewer-body"><div style="color:#fff;text-align:center"><div class="spin"></div><div id="vprog" class="small">Opening the file from Google Drive…</div></div></div>`;
     const big = e.size_bytes > 40 * 1024 * 1024 && !/^image\//.test(e.mime_type || '');
     if (big) {
@@ -419,12 +429,67 @@ function openViewer(list, i, urls, onRemove) {
       try { await downloadFile(list[cur]); } catch (err) { toast('Download failed: ' + errMsg(err), 'err'); } finally { btn.disabled = false; }
       return;
     }
+    const xb = ev.target.closest('[data-extra]');
+    if (xb) { const x = extras[Number(xb.dataset.extra)]; return x.run(list[cur], () => v.remove()); }
     if (ev.target.closest('[data-rm]')) { v.remove(); return onRemove(list[cur]); }
     if (ev.target.closest('[data-x]') || ev.target.classList.contains('viewer-body')) v.remove();
   });
   document.body.appendChild(v);
   show(i);
 }
+
+// ---------------------------------------------------------------- driver and vehicle photo previews
+// Small previews are kept in the Google backend; this tab keeps a copy only until it is closed.
+const THUMB_STORE = 'jdms_thumbs_v1';
+const photoThumbs = new Map(); // file id -> data URL ('' = this photo has no preview)
+try { Object.entries(JSON.parse(sessionStorage.getItem(THUMB_STORE) || '{}')).forEach(([k, v]) => photoThumbs.set(k, v)); } catch (_) { /* fresh start */ }
+function keepThumbs() {
+  try {
+    const list = [...photoThumbs.entries()].filter(([, v]) => v && v.length < 40000).slice(-300);
+    sessionStorage.setItem(THUMB_STORE, JSON.stringify(Object.fromEntries(list)));
+  } catch (_) { try { sessionStorage.removeItem(THUMB_STORE); } catch (__) { /* storage off */ } }
+}
+function forgetThumbs() { photoThumbs.clear(); try { sessionStorage.removeItem(THUMB_STORE); } catch (_) { /* storage off */ } }
+const thumbQueue = new Set();
+let thumbTimer = null, thumbBusy = false;
+function wantThumbs(ids) {
+  ids.forEach((id) => { if (id && !photoThumbs.has(id)) thumbQueue.add(id); });
+  if (thumbQueue.size && !thumbTimer && !thumbBusy) thumbTimer = setTimeout(loadThumbs, 20);
+}
+async function loadThumbs() {
+  thumbTimer = null;
+  const ids = [...thumbQueue].slice(0, 100);
+  if (!ids.length) return;
+  ids.forEach((id) => thumbQueue.delete(id));
+  thumbBusy = true;
+  try {
+    const got = await api('photoThumbs', { file_ids: ids });
+    ids.forEach((id) => photoThumbs.set(id, got[id] || ''));
+    keepThumbs();
+  } catch (e) { console.warn('photo previews', e); } finally { thumbBusy = false; }
+  paintThumbs(ids);
+  if (thumbQueue.size) thumbTimer = setTimeout(loadThumbs, 0);
+}
+function thumbInner(fid, slot) {
+  const u = photoThumbs.get(fid);
+  if (u) return `<img src="${esc(u)}" alt="" onerror="this.parentNode.classList.add('none');this.remove()">`;
+  return `<span class="ico">${slot === 'driver' ? ICON.person : ICON.car}</span>`;
+}
+function paintThumbs(ids) {
+  ids.forEach((id) => $$(`[data-thumb="${id}"]`).forEach((el) => {
+    el.innerHTML = thumbInner(id, el.dataset.slot);
+    el.classList.toggle('loading', !photoThumbs.has(id));
+  }));
+}
+// The photo box shown in the driver list and on the profile
+function photoBox(d, slot, size = '') {
+  const fid = slot === 'driver' ? d.photo_file_id : d.vehicle_photo_file_id;
+  const what = slot === 'driver' ? 'driver photo' : 'vehicle photo';
+  if (!fid) return `<button type="button" class="pth empty ${size}" data-act="photo-add" data-id="${d.id}" data-slot="${slot}" title="Add ${what}" aria-label="Add ${what} for ${esc(d.full_name)}">${slot === 'driver' ? ICON.person : ICON.car}<b>+</b></button>`;
+  return `<button type="button" class="pth ${size}" data-act="photo-open" data-id="${d.id}" data-slot="${slot}" data-file="${esc(fid)}" title="Open ${what}" aria-label="Open ${what} of ${esc(d.full_name)}"><span class="pimg ${photoThumbs.has(fid) ? '' : 'loading'}" data-thumb="${esc(fid)}" data-slot="${slot}">${thumbInner(fid, slot)}</span></button>`;
+}
+// after drawing: fetch the previews that are on screen
+function thumbsOnScreen(root = document) { wantThumbs($$('[data-thumb]', root).map((el) => el.dataset.thumb)); }
 
 // ---------------------------------------------------------------- driver picker (type to search)
 function driverMatches(q, limit = 8, pool = S.drivers) {
