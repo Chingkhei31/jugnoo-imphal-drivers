@@ -317,7 +317,7 @@ function vehicleModelForm(x = {}) {
   });
   bindForm(m, async (fd) => {
     await api('saveVehicleModel', { id: x.id || null, category: fd.category, make: (fd.make || '').trim(), model: (fd.model || '').trim(), is_active: !!fd.is_active });
-    await loadCore(['vehicle_models']);
+    await afterSave(['vehicle_models']);
     toast(isNew ? 'Added to the list.' : 'Saved.', 'ok');
     render();
   });
@@ -329,7 +329,7 @@ ACT['toggle-vmodel'] = async (el) => {
   if (!x) return;
   el.disabled = true;
   try { await api('saveVehicleModel', { id: x.id, category: x.category, make: x.make, model: x.model, is_active: !x.is_active }); } catch (e) { el.disabled = false; return toast(errMsg(e), 'err'); }
-  await loadCore(['vehicle_models']);
+  await afterSave(['vehicle_models']);
   toast(x.is_active ? `${x.make} ${x.model} switched off.` : `${x.make} ${x.model} switched on.`, 'ok');
   render();
 };
@@ -337,19 +337,21 @@ ACT['reset-login'] = async (el) => {
   const st = S.staff.find((x) => x.id === el.dataset.id);
   if (!st || !(await confirmBox(`Reset the login of <b>${esc(st.full_name)}</b>? Their current password stops working. They then choose <b>Create my login</b> with the same email (${esc(st.email)}) and set a new password. Their history stays.`, { ok: 'Reset login', danger: true }))) return;
   try { await api('resetLogin', { staff_id: st.id }); } catch (e) { return toast(errMsg(e), 'err'); }
-  await loadCore(['staff']); toast(`${st.full_name} can now create a new login.`, 'ok'); render();
+  await afterSave(['staff']); toast(`${st.full_name} can now create a new login.`, 'ok'); render();
 };
 ACT['new-staff'] = () => staffForm();
 ACT['edit-staff'] = (el) => staffForm(S.staff.find((s) => s.id === el.dataset.id));
 ACT.backup = async (el) => {
   el.disabled = true;
   try {
-    const [act, ev] = await Promise.all([api('activity', { limit: 20000 }), api('allFiles')]);
+    // the full records (with the original spreadsheet rows), so the backup keeps everything
+    const [act, ev, all] = await Promise.all([api('activity', { limit: 20000 }), api('allFiles'), api('bootstrap', { parts: ['drivers', 'joining'], compact: true })]);
+    const drivers = unpackRows(all.drivers), joining = unpackRows(all.joining);
     const j = (o) => Object.keys(o[0] || {}).filter((k) => typeof o[0][k] !== 'object' || o[0][k] === null || Array.isArray(o[0][k])).map((k) => [k, (r) => Array.isArray(r[k]) ? r[k].join(', ') : r[k]]);
     await exportWorkbook('Jugnoo Imphal DMS backup ' + todayIST(), [
-      { name: 'Drivers', cols: DRIVER_EXPORT, rows: S.drivers },
-      { name: 'Drivers (raw)', cols: j(S.drivers), rows: S.drivers },
-      { name: 'Joining', cols: j(S.joining), rows: S.joining },
+      { name: 'Drivers', cols: DRIVER_EXPORT, rows: drivers },
+      { name: 'Drivers (raw)', cols: j(drivers), rows: drivers },
+      { name: 'Joining', cols: j(joining), rows: joining },
       { name: 'Bans', cols: j(S.bans), rows: S.bans },
       { name: 'Files', cols: j(ev), rows: ev },
       { name: 'Unbans', cols: j(S.unbans), rows: S.unbans },
@@ -361,8 +363,9 @@ ACT.backup = async (el) => {
 };
 document.addEventListener('change', async (e) => {
   const c = e.target.closest('[data-setting]');
-  if (!c) return;
-  try { await api('updateSetting', { key: c.dataset.setting, value: c.checked }); } catch (err) { c.checked = !c.checked; return toast(errMsg(err), 'err'); }
-  await loadCore(['settings']);
+  if (!c || c.disabled) return;
+  c.disabled = true; // one change at a time
+  try { await api('updateSetting', { key: c.dataset.setting, value: c.checked }); } catch (err) { c.checked = !c.checked; return toast(errMsg(err), 'err'); } finally { c.disabled = false; }
+  await afterSave(['settings']);
   toast('Setting saved.', 'ok');
 });
