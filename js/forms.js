@@ -151,7 +151,7 @@ function joiningForm(j = {}, preset = {}) {
     const mk = mobileKey(row.mobile);
     if (isNew && mk.length === 10) {
       const reg = S.drivers.find((x) => x.mobile_digits === mk);
-      if (reg && !(await confirmBox(`This mobile number belongs to registered driver <b>${esc(reg.full_name)}</b> (${esc(reg.driver_uid || 'no ID')}, ${esc(CAT[reg.category])}). Save the visit anyway?`, { ok: 'Save anyway' }))) return false;
+      if (reg && !(await confirmBox(`This mobile number belongs to registered driver <b>${esc(reg.full_name)}</b> (${esc(reg.driver_uid || 'no ID')}, ${esc(catNames(reg))}). Save the visit anyway?`, { ok: 'Save anyway' }))) return false;
     }
     await api('saveJoining', { id: isNew ? null : j.id, row });
     await afterSave(['joining']);
@@ -161,21 +161,31 @@ function joiningForm(j = {}, preset = {}) {
 }
 
 function convertForm(j) {
+  // a visitor whose mobile matches a registered driver is probably that driver joining another category
+  const match = j.matching_driver_id ? S.byId.get(j.matching_driver_id) : null;
+  const uid0 = j.driver_uid || (match && match.driver_uid) || '';
   const body = `<form class="form" novalidate>
     <div class="full note">This creates <b>${esc(j.full_name)}</b> in the driver database with the name, mobile, vehicle number and remarks from this visit, and marks the visit as <b>Registered</b>. Documents uploaded for the visit move into the driver's folder in Google Drive.</div>
-    ${field('Jugnoo Driver ID', `<input name="driver_uid" required value="${val(j.driver_uid)}" inputmode="numeric">`, { req: true })}
+    ${match ? `<div class="full banner amber" style="margin:0">The mobile number matches registered driver <b>${esc(match.full_name)}</b> (${esc(match.driver_uid || 'no ID')} · ${esc(catNames(match))}). If it is the same person, keep their Driver ID: the visit is linked to their record and the category is added to it – no second record.</div>` : ''}
+    ${field('Jugnoo Driver ID', `<input name="driver_uid" required value="${val(uid0)}" inputmode="numeric">`, { req: true })}
     ${field('Vehicle category', selectHTML('category', catOptions(), j.category, { req: true, blank: 'Choose category' }), { req: true })}
     ${field('Registration date', `<input type="date" name="registration_date" value="${todayIST()}">`)}
     ${field('Status', selectHTML('status', [['active', 'Active'], ['inactive', 'Inactive']], 'active'))}
   </form>`;
   const m = openModal({ title: 'Register as driver', body, footer: `<button class="btn" data-close>Cancel</button><button class="btn ok" data-submit>Register driver</button>` });
   bindForm(m, async (fd) => {
+    const uid = fd.driver_uid.trim();
+    const ex = S.drivers.find((x) => x.driver_uid && x.driver_uid.toLowerCase() === uid.toLowerCase());
+    if (ex) {
+      const has = hasCat(ex, fd.category);
+      if (!(await confirmBox(`Driver ID <b>${esc(uid)}</b> is already registered: <b>${esc(ex.full_name)}</b> (${esc(catNames(ex))}).<br><br>${has ? `They are already in <b>${esc(CAT[fd.category])}</b>. Link this visit to their record?` : `Link this visit to their record and add <b>${esc(CAT[fd.category])}</b> as a service category?`} No second record is made.`, { ok: 'Link to existing driver', title: 'Driver already registered' }))) return false;
+    }
     const data = await api('convertJoining', {
-      joining_id: j.id, driver_uid: fd.driver_uid.trim(), category: fd.category,
-      registration_date: fd.registration_date || null, status: fd.status
+      joining_id: j.id, driver_uid: uid, category: fd.category,
+      registration_date: fd.registration_date || null, status: fd.status, existing_driver_id: ex ? ex.id : null
     });
     await afterSave(['drivers', 'joining']);
-    toast(`${j.full_name} is now a registered driver.`, 'ok');
+    toast(ex ? `Visit linked to ${ex.full_name}${hasCat(ex, fd.category) ? '' : ' and ' + CAT[fd.category] + ' added'}.` : `${j.full_name} is now a registered driver.`, 'ok');
     location.hash = '#/driver/' + data.id;
   });
 }
