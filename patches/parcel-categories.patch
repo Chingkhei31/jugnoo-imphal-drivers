@@ -1,0 +1,396 @@
+diff --git a/index.html b/index.html
+index b5a2730..0a2a8db 100644
+--- a/index.html
++++ b/index.html
+@@ -17,5 +17,5 @@
+ <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+ <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+-<link rel="stylesheet" href="styles.css?v=2026-12-22.6">
++<link rel="stylesheet" href="styles.css?v=2026-12-22.7">
+ </head>
+ <body>
+@@ -24,12 +24,12 @@
+ <div class="toasts" id="toasts" aria-live="polite"></div>
+ 
+-<script src="config.js?v=2026-12-22.6"></script>
+-<script src="js/api.js?v=2026-12-22.6"></script>
+-<script src="js/core.js?v=2026-12-22.6"></script>
+-<script src="js/forms.js?v=2026-12-22.6"></script>
+-<script src="js/docs.js?v=2026-12-22.6"></script>
+-<script src="js/pages.js?v=2026-12-22.6"></script>
+-<script src="js/pages2.js?v=2026-12-22.6"></script>
+-<script src="js/main.js?v=2026-12-22.6"></script>
++<script src="config.js?v=2026-12-22.7"></script>
++<script src="js/api.js?v=2026-12-22.7"></script>
++<script src="js/core.js?v=2026-12-22.7"></script>
++<script src="js/forms.js?v=2026-12-22.7"></script>
++<script src="js/docs.js?v=2026-12-22.7"></script>
++<script src="js/pages.js?v=2026-12-22.7"></script>
++<script src="js/pages2.js?v=2026-12-22.7"></script>
++<script src="js/main.js?v=2026-12-22.7"></script>
+ </body>
+ </html>
+diff --git a/js/core.js b/js/core.js
+index ede9bee..5fca03a 100644
+--- a/js/core.js
++++ b/js/core.js
+@@ -6,9 +6,18 @@ const CFG = window.DMS_CONFIG || {};
+ 
+ // ---------------------------------------------------------------- constants
+-const CAT = { bike: 'Bike', taxi_comfort: 'Taxi / Comfort', pocket: 'Pocket', e_auto: 'E-Auto', e_rickshaw: 'E-Rickshaw' };
+-const CAT_ORDER = ['bike', 'taxi_comfort', 'pocket', 'e_auto', 'e_rickshaw'];
+-const CAT_SLUG = { bike: 'bike', taxi_comfort: 'comfort', pocket: 'pocket', e_auto: 'e-auto', e_rickshaw: 'e-rickshaw' };
++const CAT = { bike: 'Bike', taxi_comfort: 'Taxi / Comfort', pocket: 'Pocket', e_auto: 'E-Auto', e_rickshaw: 'E-Rickshaw',
++  bike_parcel: 'Bike Parcel', e_rickshaw_parcel: 'E-Rickshaw Parcel' };
++const CAT_ORDER = ['bike', 'taxi_comfort', 'pocket', 'e_auto', 'e_rickshaw', 'bike_parcel', 'e_rickshaw_parcel'];
++const CAT_SLUG = { bike: 'bike', taxi_comfort: 'comfort', pocket: 'pocket', e_auto: 'e-auto', e_rickshaw: 'e-rickshaw',
++  bike_parcel: 'bike-parcel', e_rickshaw_parcel: 'e-rickshaw-parcel' };
+ const SLUG_CAT = Object.fromEntries(Object.entries(CAT_SLUG).map(([k, v]) => [v, k]));
+-const CAT_COLOR = { bike: '#2563eb', taxi_comfort: '#7c3aed', pocket: '#f5a300', e_auto: '#0d9488', e_rickshaw: '#db2777' };
++const CAT_COLOR = { bike: '#2563eb', taxi_comfort: '#7c3aed', pocket: '#f5a300', e_auto: '#0d9488', e_rickshaw: '#db2777',
++  bike_parcel: '#ea580c', e_rickshaw_parcel: '#65a30d' };
++// a driver has one main category and may also work in more service categories (one record, one Driver ID)
++const driverCats = (d) => [d.category].concat(d.extra_categories || []).filter((c, i, a) => c && a.indexOf(c) === i);
++const hasCat = (d, c) => !!d && (d.category === c || (d.extra_categories || []).includes(c));
++const catNames = (d) => driverCats(d).map((c) => CAT[c]).join(', ');
++// a ban or unban belongs to a category when its driver works in it (or, for a removed driver, by the category saved with the ban)
++const banInCat = (b, c) => { const d = S.byId.get(b.driver_id); return d ? hasCat(d, c) : b.driver_category === c; };
+ 
+ const JOIN = {
+@@ -122,4 +131,7 @@ function fileSize(b) { if (!b && b !== 0) return ''; if (b < 1024) return b + '
+ const pill = (t, c = '') => `<span class="pill ${c}">${esc(t)}</span>`;
+ const catPill = (c) => c ? `<span class="pill outline"><i style="width:8px;height:8px;border-radius:50%;background:${CAT_COLOR[c]}"></i>${esc(CAT[c])}</span>` : pill('No category');
++// main category first, then the additional ones (marked +)
++const catPills = (d) => !d.category && !(d.extra_categories || []).length ? pill('No category')
++  : driverCats(d).map((c, i) => i === 0 && c === d.category ? catPill(c) : `<span class="pill outline" title="Additional service category"><i style="width:8px;height:8px;border-radius:50%;background:${CAT_COLOR[c]}"></i>+ ${esc(CAT[c])}</span>`).join(' ');
+ const statusPill = (s) => s === 'active' ? pill('Active', 'green') : s === 'inactive' ? pill('Inactive', 'grey') : pill('Not recorded', 'outline');
+ const waPill = (s) => s === 'added' ? pill('In WhatsApp', 'green') : s === 'not_added' ? pill('Not added', 'amber') : pill('Not recorded', 'outline');
+@@ -445,5 +457,6 @@ function exportButtons(act) {
+ const DRIVER_EXPORT = [
+   ['Serial No', (d) => d.serial_no], ['Driver Name', (d) => d.full_name], ['Driver ID / UID', (d) => d.driver_uid],
+-  ['Mobile Number', (d) => d.mobile], ['Vehicle Category', (d) => CAT[d.category]], ['Registration Date', (d) => d.registration_date],
++  ['Mobile Number', (d) => d.mobile], ['Vehicle Category', (d) => CAT[d.category]],
++  ['Additional Service Categories', (d) => (d.extra_categories || []).map((c) => CAT[c]).join(', ')], ['Registration Date', (d) => d.registration_date],
+   ['Status', (d) => d.status ? (d.status === 'active' ? 'Active' : 'Inactive') : ''],
+   ['WhatsApp Group', (d) => d.whatsapp_status === 'added' ? 'Added' : d.whatsapp_status === 'not_added' ? 'Not Added' : ''],
+@@ -591,5 +604,5 @@ function driverMatches(q, limit = 8, pool = S.drivers) {
+ }
+ function driverLine(d) {
+-  return `<b>${esc(d.full_name)}</b> <small>${esc(d.driver_uid || 'no ID')} · ${esc(d.mobile || 'no mobile')} · ${esc(CAT[d.category])}</small>`;
++  return `<b>${esc(d.full_name)}</b> <small>${esc(d.driver_uid || 'no ID')} · ${esc(d.mobile || 'no mobile')} · ${esc(catNames(d))}</small>`;
+ }
+ // Renders a search box; calls onPick(driver) when chosen
+diff --git a/js/forms.js b/js/forms.js
+index b935ee2..6c009a8 100644
+--- a/js/forms.js
++++ b/js/forms.js
+@@ -70,7 +70,18 @@ function driverForm(d = {}, preset = {}) {
+     if (!isNew && row.verification_status !== d.verification_status && row.verification_date === d.verification_date) row.verification_date = null;
+ 
++    // a new driver who is already registered (same Driver ID or mobile): offer to add the category to that record instead
++    const offerExisting = async (x, why) => {
++      if (!isNew || !row.category || hasCat(x, row.category)) return false;
++      if (!(await confirmBox(`<b>${esc(x.full_name)}</b> (${esc(x.driver_uid || 'no ID')} · ${esc(catNames(x))}) already has this ${why}.<br><br>Add them to <b>${esc(CAT[row.category])}</b> instead? No second record is made: the same Driver ID, photos, documents and history are kept.`, { ok: 'Add existing driver', title: 'Driver already registered' }))) return false;
++      await api('assignCategory', { driver_id: x.id, category: row.category, note: 'Added from the new-driver form (already registered)' });
++      await afterSave(['drivers']);
++      toast(`${x.full_name} added to ${CAT[row.category]}.`, 'ok');
++      location.hash = '#/driver/' + x.id;
++      return true;
++    };
+     if (row.driver_uid) {
+       const clash = S.drivers.find((x) => x.id !== d.id && x.driver_uid && x.driver_uid.toLowerCase() === row.driver_uid.toLowerCase());
+-      if (clash) throw new Error(`Driver ID ${row.driver_uid} already belongs to ${clash.full_name} (${CAT[clash.category]}).`);
++      if (clash && (await offerExisting(clash, 'Driver ID'))) return;
++      if (clash) throw new Error(`Driver ID ${row.driver_uid} already belongs to ${clash.full_name} (${catNames(clash)}).` + (isNew && hasCat(clash, row.category) ? ` They are already in ${CAT[row.category]}.` : ''));
+     }
+     const mk = mobileKey(row.mobile);
+@@ -80,4 +91,5 @@ function driverForm(d = {}, preset = {}) {
+     if (mk.length === 10) {
+       const same = S.drivers.filter((x) => x.id !== d.id && x.mobile_digits === mk);
++      if (same.length === 1 && (await offerExisting(same[0], 'mobile number'))) return;
+       if (same.length && !(await confirmBox(`This mobile number is already used by ${same.map((x) => `<b>${esc(x.full_name)}</b> (${esc(x.driver_uid || 'no ID')})`).join(', ')}. Save anyway?`, { ok: 'Save anyway' }))) return false;
+     }
+@@ -511,2 +523,59 @@ function passwordForm() {
+   });
+ }
++
++// ---------------------------------------------------------------- service categories (one driver, several categories)
++const CAT_ACTION = { registered: ['Registered', 'green'], added: ['Added', 'blue'], removed: ['Removed', 'red'], main_changed: ['Main category changed', 'amber'] };
++function categoryHistoryHTML(list) {
++  if (!list.length) return '<div class="small muted" id="pro-cathist">No category changes recorded yet (categories set at the spreadsheet import are shown above).</div>';
++  return `<div id="pro-cathist"><div class="small" style="font-weight:600;margin:4px 0 6px">Category history</div>${tableHTML('pro-cathist-t', [
++    { label: 'Date', get: (r) => esc(fmtDateTime(r.at)), nosort: true },
++    { label: 'Change', get: (r) => pill(...(CAT_ACTION[r.action] || [r.action, 'outline'])), nosort: true },
++    { label: 'Category', get: (r) => catPill(r.category), nosort: true },
++    { label: 'By', get: (r) => esc(r.by_name || '—'), nosort: true },
++    { label: 'Note / reason', cls: 'wrap', get: (r) => esc(r.note || ''), nosort: true }
++  ], list, { pageSize: 50 })}</div>`;
++}
++// Add a service category to a driver who is already registered (no new record)
++function addCategoryForm(driver, cat) {
++  let chosen = driver || null;
++  const body = `<form class="form" novalidate>
++    ${field('Service category', selectHTML('category', catOptions(), cat || '', { req: true, blank: 'Choose category' }), { req: true, full: true })}
++    <div class="f full"><label>Driver <span class="req">*</span></label><div id="cat-driver"></div><div class="hint">Search the existing driver database by name, Driver ID or mobile number.</div></div>
++    ${field('Note', '<input name="note" maxlength="200" placeholder="Optional, e.g. Started parcel deliveries">', { full: true })}
++    <div class="full note">The driver keeps one record: the same Driver ID, personal details, photos, documents, Drive folder and history. Only the new service category is added.</div>
++  </form>`;
++  const m = openModal({ title: driver ? `Add service category – ${driver.full_name}` : `Add existing driver${cat ? ' to ' + CAT[cat] : ''}`, wide: true, body,
++    footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>Add to category</button>' });
++  const form = m.el.querySelector('form'), box = m.el.querySelector('#cat-driver');
++  const show = () => {
++    const c = form.category.value;
++    if (!chosen) { mountPicker(box, (d) => { chosen = d; show(); }); return; }
++    const already = c && hasCat(chosen, c);
++    box.innerHTML = `<div class="chosen"><div style="flex:1">${driverLine(chosen)}<div style="margin-top:6px">${catPills(chosen)}</div>${already ? `<div class="err" style="margin:8px 0 0">${esc(chosen.full_name)} is already in ${esc(CAT[c])}.</div>` : ''}</div>${driver ? '' : '<button type="button" class="btn sm" id="chg">Change</button>'}</div>`;
++    const b = box.querySelector('#chg'); if (b) b.onclick = () => { chosen = null; show(); };
++  };
++  form.category.addEventListener('change', show);
++  show();
++  bindForm(m, async (fd) => {
++    if (!fd.category) throw new Error('Choose a service category.');
++    if (!chosen) throw new Error('Choose the driver from the existing driver database.');
++    if (hasCat(chosen, fd.category)) throw new Error(`${chosen.full_name} is already in ${CAT[fd.category]}.`);
++    await api('assignCategory', { driver_id: chosen.id, category: fd.category, note: (fd.note || '').trim() || null });
++    await afterSave(['drivers']);
++    toast(`${chosen.full_name} added to ${CAT[fd.category]}.`, 'ok');
++    render();
++  });
++}
++function removeCategoryForm(d, cat) {
++  const body = `<form class="form" novalidate>
++    <p class="full" style="margin:0">Remove <b>${esc(CAT[cat])}</b> from <b>${esc(d.full_name)}</b>? Their main category (${esc(CAT[d.category])}) and everything else stay. The change is kept in the category history.</p>
++    ${field('Reason', '<input name="reason" required maxlength="200" placeholder="e.g. Stopped parcel deliveries">', { req: true, full: true })}
++  </form>`;
++  const m = openModal({ title: 'Remove service category', body, footer: '<button class="btn" data-close>Cancel</button><button class="btn danger" data-submit>Remove category</button>' });
++  bindForm(m, async (fd) => {
++    await api('removeCategory', { driver_id: d.id, category: cat, reason: (fd.reason || '').trim() });
++    await afterSave(['drivers']);
++    toast(`${CAT[cat]} removed from ${d.full_name}.`, 'ok');
++    render();
++  });
++}
+diff --git a/js/importer.js b/js/importer.js
+index 202ea6e..87b7372 100644
+--- a/js/importer.js
++++ b/js/importer.js
+@@ -7,4 +7,6 @@
+ 
+   const CAT_SHEETS = [
++    { re: /^bike[\s\-_]*parcel/i, cat: 'bike_parcel' },
++    { re: /^e[\s\-_]*rick?shaw[\s\-_]*parcel/i, cat: 'e_rickshaw_parcel' },
+     { re: /^pocket/i, cat: 'pocket' },
+     { re: /^(comfort|taxi)/i, cat: 'taxi_comfort' },
+@@ -457,4 +459,14 @@
+           }
+         }
++        // parcel tabs are additional service categories: the same driver on a ride tab and a parcel tab stays one record
++        const parcel = [...cats].filter((c) => /_parcel$/.test(c));
++        if (parcel.length && parcel.length < cats.size) {
++          if (/_parcel$/.test(d.category)) d.category = sorted.map((g) => g.driver.category).find((c) => !/_parcel$/.test(c));
++          d.extra_categories = parcel;
++          parcel.forEach((c) => cats.delete(c));
++        } else if (parcel.length && parcel.length === cats.size && cats.size > 1) {
++          d.extra_categories = parcel.filter((c) => c !== d.category);
++          cats.clear(); cats.add(d.category);
++        }
+         const where = group.map((g) => `${g.sheet} row ${g.row_number}`).join(', ');
+         issues.push(cats.size > 1 ? `Same Driver ID in more than one category tab (${where}); kept ${CATL[d.category]} – please confirm the category`
+@@ -605,5 +617,5 @@
+     };
+   }
+-  const CATL = { bike: 'Bike', taxi_comfort: 'Taxi / Comfort', pocket: 'Pocket', e_auto: 'E-Auto', e_rickshaw: 'E-Rickshaw' };
++  const CATL = { bike: 'Bike', taxi_comfort: 'Taxi / Comfort', pocket: 'Pocket', e_auto: 'E-Auto', e_rickshaw: 'E-Rickshaw', bike_parcel: 'Bike Parcel', e_rickshaw_parcel: 'E-Rickshaw Parcel' };
+ 
+   function parseWorkbook(XLSX, data, fileName, staffNames) {
+diff --git a/js/main.js b/js/main.js
+index 2b80696..8f27d26 100644
+--- a/js/main.js
++++ b/js/main.js
+@@ -20,5 +20,5 @@ const NAV = [
+   { sec: 'Drivers' },
+   { r: 'drivers', label: 'Driver database', icon: 'users', count: () => S.drivers.length },
+-  ...CAT_ORDER.map((c) => ({ r: 'drivers', cat: c, label: CAT[c], sub: true, count: () => S.drivers.filter((d) => d.category === c).length })),
++  ...CAT_ORDER.map((c) => ({ r: 'drivers', cat: c, label: CAT[c], sub: true, count: () => S.drivers.filter((d) => hasCat(d, c)).length })),
+   { r: 'joining', label: 'Office visits & joining', icon: 'join', count: () => S.joining.filter((j) => JOIN_OPEN.includes(j.joining_status)).length },
+   { sec: 'Bans' },
+@@ -133,5 +133,5 @@ function bindSearch() {
+     const d = driverMatches(q, 8);
+     const j = driverMatches(q, 5, S.joining.filter((x) => !x.converted_driver_id).map((x) => Object.assign({}, x, { _j: true, mobile_digits: x.mobile_digits })));
+-    hits = d.map((x) => ({ href: '#/driver/' + x.id, html: `<div class="avatar" style="width:32px;height:32px;font-size:12px;border-radius:8px">${esc(initials(x.full_name))}</div><div class="who"><b>${esc(x.full_name)}</b><small>${esc(x.driver_uid || 'no ID')} · ${esc(x.mobile || '')} · ${esc(CAT[x.category])}</small></div>${driverBanBadge(x) || statusPill(x.status)}` }))
++    hits = d.map((x) => ({ href: '#/driver/' + x.id, html: `<div class="avatar" style="width:32px;height:32px;font-size:12px;border-radius:8px">${esc(initials(x.full_name))}</div><div class="who"><b>${esc(x.full_name)}</b><small>${esc(x.driver_uid || 'no ID')} · ${esc(x.mobile || '')} · ${esc(catNames(x))}</small></div>${driverBanBadge(x) || statusPill(x.status)}` }))
+       .concat(j.map((x) => ({ joining: x.id, html: `<div class="avatar" style="width:32px;height:32px;font-size:12px;border-radius:8px;background:var(--blue-bg);color:var(--blue)">${esc(initials(x.full_name))}</div><div class="who"><b>${esc(x.full_name)}</b><small>Office visit · ${esc(x.mobile || '')}${x.category ? ' · ' + esc(CAT[x.category]) : ''}</small></div>${joinPill(x.joining_status)}` })));
+     hl = 0;
+@@ -221,5 +221,5 @@ async function start() {
+ // The version of this copy of the app. When a new version is published, change it here,
+ // in version.json and in every ?v= in index.html, all to the same value.
+-const APP_VERSION = '2026-12-22.6';
++const APP_VERSION = '2026-12-22.7';
+ const UPDATE_KEY = 'jdms_update_try';
+ let updateTimer = null;
+diff --git a/js/pages.js b/js/pages.js
+index 020bb99..ada042e 100644
+--- a/js/pages.js
++++ b/js/pages.js
+@@ -3,4 +3,8 @@
+ 
+ const ACT = {}; // click actions: data-act="name"
++// service categories (forms in forms.js)
++ACT['add-existing-cat'] = (el) => addCategoryForm(null, el.dataset.cat);
++ACT['add-cat'] = (el) => { const d = S.byId.get(el.dataset.id); if (d) addCategoryForm(d, ''); };
++ACT['remove-cat'] = (el) => { const d = S.byId.get(el.dataset.id); if (d) removeCategoryForm(d, el.dataset.cat); };
+ 
+ // ---------------------------------------------------------------- shared filter helpers
+@@ -29,8 +33,8 @@ function staffTouchesDriver(d, s) { return [d.verified_by, d.whatsapp_added_by,
+ function pageDashboard() {
+   const f = F('dashboard');
+-  const drv = S.drivers.filter((d) => (!f.cat || d.category === f.cat) && (!f.staff || staffTouchesDriver(d, f.staff)) && inRange(driverDate(d), f.from, f.to));
++  const drv = S.drivers.filter((d) => (!f.cat || hasCat(d, f.cat)) && (!f.staff || staffTouchesDriver(d, f.staff)) && inRange(driverDate(d), f.from, f.to));
+   const jn = S.joining.filter((j) => (!f.cat || j.category === f.cat) && (!f.staff || j.handled_by === f.staff) && inRange(j.visit_date || dateOfTs(j.created_at), f.from, f.to));
+-  const bn = S.bans.filter((b) => (!f.cat || b.driver_category === f.cat) && (!f.staff || b.banned_by === f.staff || b.verified_by === f.staff) && inRange(b.ban_date, f.from, f.to));
+-  const ub = S.unbans.filter((u) => (!f.cat || u.driver_category === f.cat) && (!f.staff || u.requested_by === f.staff || u.approved_by === f.staff) && inRange(u.unban_date, f.from, f.to));
++  const bn = S.bans.filter((b) => (!f.cat || banInCat(b, f.cat)) && (!f.staff || b.banned_by === f.staff || b.verified_by === f.staff) && inRange(b.ban_date, f.from, f.to));
++  const ub = S.unbans.filter((u) => (!f.cat || banInCat(u, f.cat)) && (!f.staff || u.requested_by === f.staff || u.approved_by === f.staff) && inRange(u.unban_date, f.from, f.to));
+   const c = (arr, fn) => arr.filter(fn).length;
+   const tiles = [
+@@ -44,11 +48,11 @@ function pageDashboard() {
+     ['New joining enquiries', c(jn, (j) => j.joining_status === 'new_enquiry'), '#/joining?st=new_enquiry', 'var(--blue)'],
+     ['Pending registrations', c(jn, (j) => ['documents_pending', 'verification_pending', 'approved', 'on_hold'].includes(j.joining_status)), '#/joining?st=open', 'var(--purple)'],
+-    ['Currently banned', c(S.drivers.filter((d) => !f.cat || d.category === f.cat), (d) => d.ban_state === 'active'), '#/bans?tab=active', 'var(--red)', true],
++    ['Currently banned', c(S.drivers.filter((d) => !f.cat || hasCat(d, f.cat)), (d) => d.ban_state === 'active'), '#/bans?tab=active', 'var(--red)', true],
+     ['Pending ban verification', c(bn, (b) => b.effective_status === 'pending_verification'), '#/bans?tab=pending_verification', 'var(--amber)', true],
+-    ['Unban due (last day reached)', unbanDue().filter((b) => !f.cat || b.driver_category === f.cat).length, '#/bans?tab=due', 'var(--amber)', true],
++    ['Unban due (last day reached)', unbanDue().filter((b) => !f.cat || banInCat(b, f.cat)).length, '#/bans?tab=due', 'var(--amber)', true],
+     ['Unbanned drivers', new Set(ub.filter((u) => u.approval_status === 'approved').map((u) => u.driver_id)).size, '#/unbans', 'var(--green)']
+   ];
+   const catRows = CAT_ORDER.map((k) => {
+-    const d = drv.filter((x) => x.category === k);
++    const d = drv.filter((x) => hasCat(x, k));
+     return { k, total: d.length, active: c(d, (x) => x.status === 'active'), inactive: c(d, (x) => x.status === 'inactive'),
+       wa: c(d, (x) => x.whatsapp_status === 'added'), ver: c(d, (x) => x.verification_status === 'verified'),
+@@ -83,5 +87,5 @@ function pageDashboard() {
+     <div class="tbl-wrap" style="border:0;box-shadow:none;border-radius:0 0 10px 10px"><table class="t"><thead><tr><th class="nosort">Category</th><th class="nosort">Registered</th><th class="nosort">Active</th><th class="nosort">Inactive</th><th class="nosort">In WhatsApp</th><th class="nosort">Verified</th><th class="nosort">Banned now</th><th class="nosort">Open joining</th></tr></thead>
+     <tbody>${catRows.map((r) => `<tr class="click" data-act="go" data-href="#/drivers/${CAT_SLUG[r.k]}"><td>${catPill(r.k)}</td><td class="mono"><b>${num(r.total)}</b></td><td class="mono">${num(r.active)}</td><td class="mono">${num(r.inactive)}</td><td class="mono">${num(r.wa)}</td><td class="mono">${num(r.ver)}</td><td class="mono">${r.banned ? `<span style="color:var(--red);font-weight:700">${r.banned}</span>` : 0}</td><td class="mono">${num(r.joining)}</td></tr>`).join('')}
+-    <tr><td><b>Total</b></td>${['total', 'active', 'inactive', 'wa', 'ver', 'banned', 'joining'].map((k) => `<td class="mono"><b>${num(catRows.reduce((s, r) => s + r[k], 0))}</b></td>`).join('')}</tr></tbody></table></div></div>
++    <tr><td><b>Total</b>${drv.some((x) => (x.extra_categories || []).length) ? '<small class="muted" style="display:block">each driver once</small>' : ''}</td>${[drv.length, c(drv, (x) => x.status === 'active'), c(drv, (x) => x.status === 'inactive'), c(drv, (x) => x.whatsapp_status === 'added'), c(drv, (x) => x.verification_status === 'verified'), c(drv, (x) => x.ban_state === 'active'), catRows.reduce((s, r) => s + r.joining, 0)].map((n) => `<td class="mono"><b>${num(n)}</b></td>`).join('')}</tr></tbody></table></div></div>
+   <div class="grid g2" style="margin-top:14px">
+     <div class="card"><div class="card-h"><h2>Needs attention</h2></div><div class="card-b">
+@@ -113,5 +117,5 @@ ACT.refresh = async (el) => withBusy(el, 'Refreshing…', async () => {
+ ACT.go = (el) => { location.hash = el.dataset.href; };
+ ACT['export-cat-stats'] = (el) => {
+-  const rows = CAT_ORDER.map((k) => { const d = S.drivers.filter((x) => x.category === k); return { k, d }; });
++  const rows = CAT_ORDER.map((k) => { const d = S.drivers.filter((x) => hasCat(x, k)); return { k, d }; });
+   exportRows('Category statistics', [['Category', (r) => CAT[r.k]], ['Registered', (r) => r.d.length], ['Active', (r) => r.d.filter((x) => x.status === 'active').length],
+     ['Inactive', (r) => r.d.filter((x) => x.status === 'inactive').length], ['In WhatsApp group', (r) => r.d.filter((x) => x.whatsapp_status === 'added').length],
+@@ -123,5 +127,5 @@ ACT['export-cat-stats'] = (el) => {
+ function filterDrivers(f, cat) {
+   return S.drivers.filter((d) => {
+-    if (cat && d.category !== cat) return false;
++    if (cat && !hasCat(d, cat)) return false;
+     if (f.status && (f.status === 'none' ? d.status : d.status !== f.status)) return false;
+     if (f.wa && (f.wa === 'not' ? d.whatsapp_status === 'added' : f.wa === 'none' ? d.whatsapp_status : d.whatsapp_status !== f.wa)) return false;
+@@ -140,10 +144,11 @@ function filterDrivers(f, cat) {
+ function pageDrivers(cat) {
+   const f = F('drivers');
+-  const pool = cat ? S.drivers.filter((d) => d.category === cat) : S.drivers;
+-  const counts = Object.fromEntries(CAT_ORDER.map((k) => [k, S.drivers.filter((d) => d.category === k).length]));
++  const pool = cat ? S.drivers.filter((d) => hasCat(d, cat)) : S.drivers;
++  const counts = Object.fromEntries(CAT_ORDER.map((k) => [k, S.drivers.filter((d) => hasCat(d, k)).length]));
+   S.redraw = () => { const el = $('#drv-table'); if (el) el.innerHTML = driversTable(cat); };
+   return `<div class="ph"><div><h1>${cat ? esc(CAT[cat]) + ' drivers' : 'Driver master database'}</h1>
+       <p>${num(pool.length)} registered · ${num(pool.filter((d) => d.status === 'active').length)} active · ${num(pool.filter((d) => d.ban_state === 'active').length)} banned now</p></div>
+-    <div class="actions">${exportButtons('export-drivers')}<button class="btn primary" data-act="new-driver">${ICON.plus} Add driver</button></div></div>
++    <div class="actions">${exportButtons('export-drivers')}${cat ? `<button class="btn" data-act="add-existing-cat" data-cat="${cat}" title="Add a driver who is already registered to ${esc(CAT[cat])}">${ICON.users} Add existing driver</button>` : ''}<button class="btn primary" data-act="new-driver">${ICON.plus} ${cat ? 'Add new driver' : 'Add driver'}</button></div></div>
++  ${cat && cat.endsWith('_parcel') ? `<p class="small muted" style="margin:-6px 0 12px">Already a Jugnoo driver in another category? Use <b>Add existing driver</b> – it keeps one record with the same Driver ID, photos, documents and history.</p>` : ''}
+   <div class="chips"><a class="chip ${!cat ? 'on' : ''}" href="#/drivers">All <span class="n">${num(S.drivers.length)}</span></a>${CAT_ORDER.map((k) => `<a class="chip ${cat === k ? 'on' : ''}" href="#/drivers/${CAT_SLUG[k]}">${esc(CAT[k])} <span class="n">${num(counts[k])}</span></a>`).join('')}</div>
+   <div class="filters">
+@@ -169,5 +174,5 @@ function driversTable(cat) {
+     { label: 'Driver name', cls: 'name', get: (d) => `<b>${esc(d.full_name)}</b>${driverBanBadge(d) ? `<span class="nb">${driverBanBadge(d)}</span>` : ''}`, sort: (d) => norm(d.full_name) },
+     { label: 'Mobile number', get: (d) => `<span class="mono">${esc(d.mobile || '—')}</span>`, sort: (d) => d.mobile_digits },
+-    { label: 'Service category', get: (d) => catPill(d.category), sort: (d) => d.category },
++    { label: 'Service category', get: (d) => catPills(d), sort: (d) => d.category },
+     { label: 'Vehicle make & model', get: (d) => makeModel(d) ? esc(makeModel(d)) + (d.vehicle_colour || d.vehicle_year ? `<small class="muted" style="display:block">${esc([d.vehicle_colour, d.vehicle_year].filter(Boolean).join(' · '))}</small>` : '') : '<span class="muted">—</span>', sort: (d) => norm(makeModel(d)) },
+     { label: 'Registration number', get: (d) => d.vehicle_reg_no ? `<span class="mono">${esc(d.vehicle_reg_no)}</span>` : '<span class="muted">—</span>', sort: (d) => d.vehicle_reg_no },
+@@ -201,5 +206,5 @@ function pageProfile(id) {
+       ${d.photo_file_id ? photoBox(d, 'driver', 'avatar') : `<div class="avatar">${esc(initials(d.full_name))}</div>`}
+       <div class="t1"><h1>${esc(d.full_name)}</h1><p class="mono">${esc(d.driver_uid ? 'Driver ID ' + d.driver_uid : 'No Driver ID')} · ${esc(d.mobile || 'No mobile')} · S.No ${d.serial_no}</p>
+-      <div class="badges">${catPill(d.category)}${statusPill(d.status)}${waPill(d.whatsapp_status)}${verPill(d.verification_status)}${driverBanBadge(d)}</div></div></div>
++      <div class="badges">${catPills(d)}${statusPill(d.status)}${waPill(d.whatsapp_status)}${verPill(d.verification_status)}${driverBanBadge(d)}</div></div></div>
+     <div class="actions"><button class="btn" data-act="edit-driver">${ICON.edit} Edit</button>
+       ${d.whatsapp_status !== 'added' ? '<button class="btn" data-act="wa-added">Mark added to WhatsApp</button>' : ''}
+@@ -219,5 +224,6 @@ function pageProfile(id) {
+   <div class="grid g2" style="margin-top:14px">
+     <div class="card"><div class="card-h"><h2>Registration</h2></div><div class="card-b">${kv([
+-      ['Driver name', esc(d.full_name)], ['Driver ID / UID', esc(d.driver_uid)], ['Mobile number', esc(d.mobile)], ['Vehicle category', esc(CAT[d.category])],
++      ['Driver name', esc(d.full_name)], ['Driver ID / UID', esc(d.driver_uid)], ['Mobile number', esc(d.mobile)], ['Vehicle category (main)', esc(CAT[d.category])],
++      ['Additional service categories', (d.extra_categories || []).map((c) => esc(CAT[c])).join(', ')],
+       ['Registration date', esc(fmtDate(d.registration_date))], ['Active / Inactive', statusPill(d.status)], ['HQ suspension status', esc(d.hq_suspension_status)],
+       ['Vehicle make & model', esc(makeModel(d))], ['Vehicle registration no.', esc(d.vehicle_reg_no)],
+@@ -232,4 +238,10 @@ function pageProfile(id) {
+   </div>
+   ${d.remarks ? `<div class="card" style="margin-top:14px"><div class="card-h"><h2>Staff remarks</h2></div><div class="card-b" style="white-space:pre-wrap">${esc(d.remarks)}</div></div>` : ''}
++  <div class="sec-title"><h2>Service categories</h2><button class="btn sm" data-act="add-cat" data-id="${d.id}">${ICON.plus} Add service category</button></div>
++  <div class="card"><div class="card-b">
++    <div class="cat-list">${driverCats(d).map((c) => `<div class="cat-item">${catPill(c)}<span class="small muted">${c === d.category ? 'Main category · Drive folder: Drivers / ' + esc(CAT[c]) : 'Additional'}</span>${c !== d.category && isManager() ? `<button class="btn sm ghost" data-act="remove-cat" data-id="${d.id}" data-cat="${c}">Remove</button>` : ''}</div>`).join('') || '<span class="muted">No category</span>'}</div>
++    <p class="small muted" style="margin:10px 0 6px">One driver record for all categories: same Driver ID, photos, documents, Drive folder and history.</p>
++    <div id="pro-cathist" class="small muted">Loading history…</div>
++  </div></div>
+   <div class="sec-title"><h2>Documents</h2></div>
+   <div class="card"><div class="card-b" id="pro-docs"><div class="muted small">Loading documents…</div></div></div>
+@@ -280,4 +292,6 @@ async function afterProfile() {
+   const box = $('#pro-activity');
+   if (box) box.innerHTML = activityList(ex.activity);
++  const ch = $('#pro-cathist');
++  if (ch) ch.outerHTML = categoryHistoryHTML(ex.category_history || []);
+   const raw = $('#pro-raw');
+   if (raw && ex.original_data) raw.innerHTML = `<div class="card" style="margin-top:14px"><div class="card-b">${rawDetails(ex.original_data)}</div></div>`;
+@@ -391,5 +405,5 @@ function filterBans(f) {
+     if (f.tab === 'due') { if (!b.unban_due) return false; }
+     else if (f.tab && f.tab !== 'all' && b.effective_status !== f.tab) return false;
+-    if (f.cat && b.driver_category !== f.cat) return false;
++    if (f.cat && !banInCat(b, f.cat)) return false;
+     if (f.staff && b.banned_by !== f.staff && b.verified_by !== f.staff && b.closed_by !== f.staff) return false;
+     if (f.reason && b.reason_category !== f.reason) return false;
+diff --git a/js/pages2.js b/js/pages2.js
+index 12ceb06..4bd2121 100644
+--- a/js/pages2.js
++++ b/js/pages2.js
+@@ -13,5 +13,5 @@ function pageUnbans() {
+     <div class="actions">${exportButtons('export-unbans')}</div></div>
+   <div class="card"><div class="card-b"><div id="unban-picker"></div>
+-    ${sel ? `<div style="margin-top:14px" class="chosen"><div style="flex:1">${driverLine(sel)}<div style="margin-top:6px">${catPill(sel.category)} ${statusPill(sel.status)} ${driverBanBadge(sel) || pill(sel.ban_count ? 'Not banned now' : 'Never banned', 'green')}</div></div><a class="btn sm" href="#/driver/${sel.id}">Open profile</a></div>
++    ${sel ? `<div style="margin-top:14px" class="chosen"><div style="flex:1">${driverLine(sel)}<div style="margin-top:6px">${catPills(sel)} ${statusPill(sel.status)} ${driverBanBadge(sel) || pill(sel.ban_count ? 'Not banned now' : 'Never banned', 'green')}</div></div><a class="btn sm" href="#/driver/${sel.id}">Open profile</a></div>
+       <div style="margin-top:12px">${selBans.length ? selBans.map((b) => {
+         const canUnban = unbanAllowed(b) && !S.unbans.some((u) => u.ban_id === b.id && u.approval_status === 'pending');
+@@ -27,5 +27,5 @@ function pageUnbans() {
+ }
+ function filterUnbans(f) {
+-  return S.unbans.filter((u) => (!f.tab || f.tab === 'all' || u.approval_status === f.tab) && (!f.cat || u.driver_category === f.cat)
++  return S.unbans.filter((u) => (!f.tab || f.tab === 'all' || u.approval_status === f.tab) && (!f.cat || banInCat(u, f.cat))
+     && (!f.staff || u.requested_by === f.staff || u.approved_by === f.staff) && inRange(u.unban_date, f.from, f.to) && searchHit(f.q, u.driver_name, u.driver_uid, u.driver_mobile));
+ }
+@@ -153,5 +153,5 @@ function pageQuality() {
+     { label: 'Driver', cls: 'name', get: (d) => `<b>${esc(d.full_name)}</b><small>${esc(d.mobile || 'No mobile')}</small>`, sort: (d) => norm(d.full_name) },
+     { label: 'Driver ID', get: (d) => esc(d.driver_uid || '—'), sort: (d) => d.driver_uid },
+-    { label: 'Category', get: (d) => catPill(d.category), sort: (d) => d.category },
++    { label: 'Category', get: (d) => catPills(d), sort: (d) => d.category },
+     { label: 'Status', get: (d) => statusPill(d.status), sort: (d) => d.status },
+     { label: 'Remarks', cls: 'wrap', get: (d) => `<span class="small">${esc((d.remarks || '').slice(0, 160))}</span>`, nosort: true }
+@@ -299,5 +299,5 @@ function pageStaff() {
+     { label: 'Model', get: (x) => esc(x.model), sort: (x) => norm(x.model) },
+     { label: 'In the list', get: (x) => x.is_active ? pill('Shown', 'green') : pill('Switched off', 'outline'), sort: (x) => !x.is_active },
+-    { label: 'Drivers', get: (x) => num(S.drivers.filter((d) => d.category === x.category && norm(d.vehicle_make) === norm(x.make) && norm(d.vehicle_model) === norm(x.model)).length), nosort: true },
++    { label: 'Drivers', get: (x) => num(S.drivers.filter((d) => hasCat(d, x.category) && norm(d.vehicle_make) === norm(x.make) && norm(d.vehicle_model) === norm(x.model)).length), nosort: true },
+     { label: '', nosort: true, get: (x) => isAdmin() ? `<span class="actions"><button class="btn sm" data-act="edit-vmodel" data-id="${x.id}">Edit</button><button class="btn sm" data-act="toggle-vmodel" data-id="${x.id}">${x.is_active ? 'Switch off' : 'Switch on'}</button></span>` : '' }
+   ], S.vehicle_models || [], { pageSize: 50, empty: 'No vehicle models in the list yet.' })}`;
+diff --git a/styles.css b/styles.css
+index bcb42cc..a3ee4bc 100644
+--- a/styles.css
++++ b/styles.css
+@@ -297,2 +297,6 @@ button[data-busy]{cursor:progress;opacity:.85}
+ .install-link:hover{text-decoration:none;filter:brightness(1.05)}
+ .install-link svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
++/* service categories on the driver profile */
++.cat-list{display:flex;flex-direction:column;gap:8px}
++.cat-item{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
++.cat-item .btn{margin-left:auto}
