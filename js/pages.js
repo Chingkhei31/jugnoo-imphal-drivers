@@ -94,9 +94,9 @@ function pageDashboard() {
   </div>`;
 }
 async function afterDashboard() {
-  const { data, error } = await sb.from('activity_log').select('*').order('at', { ascending: false }).limit(12);
+  let data;
+  try { data = await api('activity', { limit: 12 }); } catch (e) { const b = $('#dash-activity'); if (b) b.innerHTML = `<div class="err">${esc(errMsg(e))}</div>`; return; }
   const box = $('#dash-activity'); if (!box) return;
-  if (error) { box.innerHTML = `<div class="err">${esc(errMsg(error))}</div>`; return; }
   box.innerHTML = activityList(data);
 }
 function activityList(rows) {
@@ -208,6 +208,8 @@ function pageProfile(id) {
       ['WhatsApp note', esc(d.whatsapp_note)], ['Call status', esc(d.call_status)], ['Call dates', esc(d.call_dates)], ['Office visit', esc(d.office_visit)], ['Timeline days', esc(d.timeline_days)]])}</div></div>
   </div>
   ${d.remarks ? `<div class="card" style="margin-top:14px"><div class="card-h"><h2>Staff remarks</h2></div><div class="card-b" style="white-space:pre-wrap">${esc(d.remarks)}</div></div>` : ''}
+  <div class="sec-title"><h2>Documents</h2></div>
+  <div class="card"><div class="card-b" id="pro-docs"><div class="muted small">Loading documents…</div></div></div>
   <div class="sec-title"><h2>Ban history (${bans.length})</h2><button class="btn sm danger" data-act="new-ban">${ICON.plus} Record ban</button></div>
   <div id="pro-bans">${bans.length ? bans.map((b) => banCard(b, unbans.filter((u) => u.ban_id === b.id))).join('') : '<div class="note">No bans recorded for this driver.</div>'}</div>
   <div class="sec-title"><h2>Unban history (${unbans.length})</h2></div>
@@ -244,18 +246,22 @@ function banCard(b, unb) {
 }
 async function afterProfile() {
   const id = S.profileId;
-  const bans = S.bans.filter((b) => b.driver_id === id);
-  const [act, ev] = await Promise.all([
-    sb.from('activity_log').select('*').eq('driver_id', id).order('at', { ascending: false }).limit(300),
-    bans.length ? sb.from('ban_evidence_v').select('*').in('ban_id', bans.map((b) => b.id)).order('uploaded_at') : Promise.resolve({ data: [] })
-  ]);
+  let ex;
+  try { ex = await api('driverExtras', { driver_id: id }); } catch (e) {
+    const box = $('#pro-activity'); if (box) box.innerHTML = `<div class="err">${esc(errMsg(e))}</div>`;
+    const docs = $('#pro-docs'); if (docs) docs.innerHTML = `<div class="err">${esc(errMsg(e))}</div>`;
+    return;
+  }
+  if (S.profileId !== id) return; // moved to another page meanwhile
   const box = $('#pro-activity');
-  if (box) box.innerHTML = act.error ? `<div class="err">${esc(errMsg(act.error))}</div>` : activityList(act.data);
-  if (ev.error || !ev.data.length) return;
+  if (box) box.innerHTML = activityList(ex.activity);
+  drawDocs($('#pro-docs'), { kind: 'driver_document', driver_id: id }, ex.files.filter((f) => f.kind !== 'ban_evidence'));
+  const evAll = ex.files.filter((f) => f.kind === 'ban_evidence');
+  if (!evAll.length) return;
   let urls = {};
-  try { urls = await signedUrls(ev.data.map((e) => e.file_path)); } catch (e) { return; }
+  try { urls = await thumbUrls(evAll); } catch (e) { urls = {}; }
   for (const slot of $$('.ev-slot')) {
-    const list = ev.data.filter((e) => e.ban_id === slot.dataset.ban);
+    const list = evAll.filter((e) => e.ban_id === slot.dataset.ban);
     if (!list.length) continue;
     slot.innerHTML = evidenceGrid(list, urls);
     slot.addEventListener('click', (e) => { const t = e.target.closest('[data-act="view-ev"]'); if (t) { e.stopPropagation(); openViewer(list, +t.dataset.i, urls); } }, true);
@@ -380,4 +386,3 @@ ACT['export-bans'] = (el) => exportRows('Driver bans', [
   ['Current Ban Status', (b) => BAN[b.effective_status][0]], ['Closed By', (b) => b.closed_by_name], ['Closed On', (b) => b.closed_at ? dateOfTs(b.closed_at) : ''], ['Close Reason', (b) => b.close_reason],
   ['Recorded At', (b) => fmtDateTime(b.created_at)]
 ], filterBans(F('bans')), el.dataset.fmt);
-
