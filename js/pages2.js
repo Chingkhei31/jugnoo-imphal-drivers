@@ -55,7 +55,7 @@ ACT['export-unbans'] = (el) => exportRows('Unbans', [
 // ---------------------------------------------------------------- activity & accountability
 const ACTION_GROUPS = [
   ['driver.', 'Drivers'], ['driver.verification_verified', 'Driver verified'], ['driver.whatsapp_added', 'Added to WhatsApp'],
-  ['joining.', 'Joining register'], ['ban.', 'Bans'], ['evidence.', 'Evidence'], ['file.', 'Documents'], ['unban.', 'Unbans'], ['staff.', 'Staff'], ['settings.', 'Settings'], ['import.', 'Imports']
+  ['joining.', 'Joining register'], ['ban.', 'Bans'], ['evidence.', 'Evidence'], ['file.', 'Documents'], ['photo.', 'Photos'], ['unban.', 'Unbans'], ['staff.', 'Staff'], ['settings.', 'Settings'], ['vehicle_model.', 'Vehicle models'], ['import.', 'Imports']
 ];
 function pageActivity() {
   const f = F('activity');
@@ -288,8 +288,49 @@ function pageStaff() {
     <div class="card"><div class="card-h"><h2>Where the data is kept</h2></div><div class="card-b small">
       <p style="margin-top:0">All records are saved in a private Google Sheets database and every uploaded file in a private Google Drive folder, sorted by category, Driver ID and document type. Nothing is shared publicly; staff open files only through this app after signing in.</p>
       <p style="margin-bottom:0">A full copy of the database is saved in Google Drive every night. Admins can also download a full Excel backup with the button above.</p></div></div>
-  </div>`;
+  </div>
+  <div class="sec-title"><h2>Vehicle makes & models</h2>${isAdmin() ? `<button class="btn sm" data-act="new-vmodel">${ICON.plus} Add make & model</button>` : ''}</div>
+  <p class="small muted" style="margin-top:-6px">Suggestions offered in the driver form, by service category. Staff can still type a make or model that is not listed. ${isAdmin() ? 'Switch off old models instead of deleting them.' : 'Only an Admin can change this list.'}</p>
+  ${tableHTML('vmodels', [
+    { label: 'Service category', get: (x) => catPill(x.category), sort: (x) => CAT_ORDER.indexOf(x.category) },
+    { label: 'Make', get: (x) => esc(x.make), sort: (x) => norm(x.make) },
+    { label: 'Model', get: (x) => esc(x.model), sort: (x) => norm(x.model) },
+    { label: 'In the list', get: (x) => x.is_active ? pill('Shown', 'green') : pill('Switched off', 'outline'), sort: (x) => !x.is_active },
+    { label: 'Drivers', get: (x) => num(S.drivers.filter((d) => d.category === x.category && norm(d.vehicle_make) === norm(x.make) && norm(d.vehicle_model) === norm(x.model)).length), nosort: true },
+    { label: '', nosort: true, get: (x) => isAdmin() ? `<span class="actions"><button class="btn sm" data-act="edit-vmodel" data-id="${x.id}">Edit</button><button class="btn sm" data-act="toggle-vmodel" data-id="${x.id}">${x.is_active ? 'Switch off' : 'Switch on'}</button></span>` : '' }
+  ], S.vehicle_models || [], { pageSize: 50, empty: 'No vehicle models in the list yet.' })}`;
 }
+function vehicleModelForm(x = {}) {
+  const isNew = !x.id;
+  const m = openModal({
+    title: isNew ? 'Add vehicle make & model' : `Edit ${x.make} ${x.model}`,
+    body: `<form class="form" novalidate>
+      ${field('Service category', selectHTML('category', catOptions(), x.category || S.route.q.cat || '', { req: true, blank: 'Choose category' }), { req: true, full: true })}
+      ${field('Make', `<input name="make" required maxlength="60" value="${val(x.make)}" placeholder="e.g. Maruti Suzuki" list="dl-vm-make" autocomplete="off">`, { req: true })}
+      ${field('Model', `<input name="model" required maxlength="60" value="${val(x.model)}" placeholder="e.g. Alto K10" autocomplete="off">`, { req: true })}
+      <datalist id="dl-vm-make">${[...new Set((S.vehicle_models || []).map((v) => v.make))].map((v) => `<option value="${esc(v)}">`).join('')}</datalist>
+      <div class="f full"><label class="switch"><input type="checkbox" name="is_active" ${isNew || x.is_active ? 'checked' : ''}><span><b>Show in the driver form</b><br><span class="small muted">Switched-off models stay on drivers that already use them.</span></span></label></div>
+    </form>`,
+    footer: `<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>${isNew ? 'Add' : 'Save'}</button>`
+  });
+  bindForm(m, async (fd) => {
+    await api('saveVehicleModel', { id: x.id || null, category: fd.category, make: (fd.make || '').trim(), model: (fd.model || '').trim(), is_active: !!fd.is_active });
+    await loadCore(['vehicle_models']);
+    toast(isNew ? 'Added to the list.' : 'Saved.', 'ok');
+    render();
+  });
+}
+ACT['new-vmodel'] = () => vehicleModelForm();
+ACT['edit-vmodel'] = (el) => vehicleModelForm((S.vehicle_models || []).find((x) => x.id === el.dataset.id));
+ACT['toggle-vmodel'] = async (el) => {
+  const x = (S.vehicle_models || []).find((v) => v.id === el.dataset.id);
+  if (!x) return;
+  el.disabled = true;
+  try { await api('saveVehicleModel', { id: x.id, category: x.category, make: x.make, model: x.model, is_active: !x.is_active }); } catch (e) { el.disabled = false; return toast(errMsg(e), 'err'); }
+  await loadCore(['vehicle_models']);
+  toast(x.is_active ? `${x.make} ${x.model} switched off.` : `${x.make} ${x.model} switched on.`, 'ok');
+  render();
+};
 ACT['reset-login'] = async (el) => {
   const st = S.staff.find((x) => x.id === el.dataset.id);
   if (!st || !(await confirmBox(`Reset the login of <b>${esc(st.full_name)}</b>? Their current password stops working. They then choose <b>Create my login</b> with the same email (${esc(st.email)}) and set a new password. Their history stays.`, { ok: 'Reset login', danger: true }))) return;
