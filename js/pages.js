@@ -45,6 +45,7 @@ function pageDashboard() {
     ['Pending registrations', c(jn, (j) => ['documents_pending', 'verification_pending', 'approved', 'on_hold'].includes(j.joining_status)), '#/joining?st=open', 'var(--purple)'],
     ['Currently banned', c(S.drivers.filter((d) => !f.cat || d.category === f.cat), (d) => d.ban_state === 'active'), '#/bans?tab=active', 'var(--red)', true],
     ['Pending ban verification', c(bn, (b) => b.effective_status === 'pending_verification'), '#/bans?tab=pending_verification', 'var(--amber)', true],
+    ['Unban due (last day reached)', unbanDue().filter((b) => !f.cat || b.driver_category === f.cat).length, '#/bans?tab=due', 'var(--amber)', true],
     ['Unbanned drivers', new Set(ub.filter((u) => u.approval_status === 'approved').map((u) => u.driver_id)).size, '#/unbans', 'var(--green)']
   ];
   const catRows = CAT_ORDER.map((k) => {
@@ -84,7 +85,9 @@ function pageDashboard() {
     <tr><td><b>Total</b></td>${['total', 'active', 'inactive', 'wa', 'ver', 'banned', 'joining'].map((k) => `<td class="mono"><b>${num(catRows.reduce((s, r) => s + r[k], 0))}</b></td>`).join('')}</tr></tbody></table></div></div>
   <div class="grid g2" style="margin-top:14px">
     <div class="card"><div class="card-h"><h2>Needs attention</h2></div><div class="card-b">
-      ${!pendBans.length && !pendUnbans.length && !followUps.length ? '<div class="muted">Nothing waiting.</div>' : ''}
+      ${!pendBans.length && !pendUnbans.length && !followUps.length && !unbanDue().length ? '<div class="muted">Nothing waiting.</div>' : ''}
+      ${unbanDue().slice(0, 8).map((b) => `<div class="ban-card pending" style="cursor:pointer" data-act="ban" data-id="${b.id}"><div class="row1"><b>${esc(b.driver_name)}</b>${pill('Unban due', 'amber')}</div><div class="small muted">Ban #${b.ban_no} · ${esc(b.reason_category)} · ${esc(b.duration_label)} · ${esc(lastDayText(b))}</div></div>`).join('')}
+      ${unbanDue().length > 8 ? `<a href="#/bans?tab=due">See all ${unbanDue().length} bans due for unban →</a>` : ''}
       ${pendBans.slice(0, 8).map((b) => `<div class="ban-card pending click" style="cursor:pointer" data-act="ban" data-id="${b.id}"><div class="row1"><b>${esc(b.driver_name)}</b>${banPill('pending_verification')}</div><div class="small muted">Ban #${b.ban_no} · ${esc(b.reason_category)} · by ${esc(b.banned_by_name)} · ${esc(fmtDate(b.ban_date))}</div></div>`).join('')}
       ${pendBans.length > 8 ? `<a href="#/bans?tab=pending_verification">See all ${pendBans.length} pending bans →</a>` : ''}
       ${pendUnbans.map((u) => `<div class="ban-card pending" style="cursor:pointer" data-act="unban-decide" data-id="${u.id}"><div class="row1"><b>${esc(u.driver_name)}</b>${pill('Unban waiting for approval', 'amber')}</div><div class="small muted">Requested by ${esc(u.requested_by_name)} · ${esc(u.reason)}</div></div>`).join('')}
@@ -363,7 +366,8 @@ ACT['export-joining'] = (el) => exportRows('Joining register' + (S.route.cat && 
 // ---------------------------------------------------------------- bans
 function filterBans(f) {
   return S.bans.filter((b) => {
-    if (f.tab && f.tab !== 'all' && b.effective_status !== f.tab) return false;
+    if (f.tab === 'due') { if (!b.unban_due) return false; }
+    else if (f.tab && f.tab !== 'all' && b.effective_status !== f.tab) return false;
     if (f.cat && b.driver_category !== f.cat) return false;
     if (f.staff && b.banned_by !== f.staff && b.verified_by !== f.staff && b.closed_by !== f.staff) return false;
     if (f.reason && b.reason_category !== f.reason) return false;
@@ -375,12 +379,13 @@ function filterBans(f) {
 }
 function pageBans() {
   const f = F('bans');
-  if (f.tab == null) f.tab = S.bans.some((b) => b.effective_status === 'pending_verification') ? 'pending_verification' : 'all';
+  if (f.tab == null) f.tab = unbanDue().length ? 'due' : S.bans.some((b) => b.effective_status === 'pending_verification') ? 'pending_verification' : 'all';
   const n = (s) => S.bans.filter((b) => b.effective_status === s).length;
   S.redraw = () => { const el = $('#ban-table'); if (el) el.innerHTML = bansTable(); };
   return `<div class="ph"><div><h1>Driver ban management</h1><p>Every ban stays here permanently – including expired, unbanned and rejected ones.</p></div>
     <div class="actions">${exportButtons('export-bans')}<button class="btn danger" data-act="new-ban">${ICON.ban} Record ban</button></div></div>
-  <div class="tabs"><button class="${f.tab === 'all' ? 'on' : ''}" data-act="set-f" data-k="tab" data-v="all">All<span class="n">${S.bans.length}</span></button>
+  ${f.tab === 'due' && unbanDue().length ? `<div class="banner amber" style="margin-top:0">These bans have reached their last day. Check each one and unban the driver. ${isManager() ? '' : 'You can do this yourself; no approval is needed.'}</div>` : ''}
+  <div class="tabs"><button class="${f.tab === 'due' ? 'on' : ''}" data-act="set-f" data-k="tab" data-v="due">Unban due<span class="n ${unbanDue().length ? 'alert' : ''}">${unbanDue().length}</span></button><button class="${f.tab === 'all' ? 'on' : ''}" data-act="set-f" data-k="tab" data-v="all">All<span class="n">${S.bans.length}</span></button>
     ${BAN_ORDER.map((s) => `<button class="${f.tab === s ? 'on' : ''}" data-act="set-f" data-k="tab" data-v="${s}">${esc(BAN[s][0])}<span class="n ${s === 'pending_verification' && n(s) ? 'alert' : ''}">${n(s)}</span></button>`).join('')}</div>
   <div class="filters"><input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search driver, Driver ID, mobile, ban no." aria-label="Search bans">
     ${optSel('cat', f.cat, catOptions(), 'All categories')}${optSel('reason', f.reason, BAN_REASONS.map((x) => [x, x]), 'Any reason')}
@@ -389,11 +394,12 @@ function pageBans() {
 }
 function bansTable() {
   return tableHTML('bans', [
+    ...(F('bans').tab === 'due' ? [{ label: 'Action', nosort: true, get: (b) => S.unbans.some((u) => u.ban_id === b.id && u.approval_status === 'pending') ? pill('Waiting for approval', 'amber') : `<button type="button" class="btn sm primary" data-act="unban" data-id="${b.id}">Unban</button>` }] : []),
     { label: 'Ban #', get: (b) => `<span class="mono">#${b.ban_no}</span>`, sort: (b) => b.ban_no },
     { label: 'Driver', cls: 'name', get: (b) => `<b>${esc(b.driver_name)}</b><small>${esc(b.driver_uid || 'no ID')} · ${esc(b.driver_mobile || '')}</small>`, sort: (b) => norm(b.driver_name) },
     { label: 'Category', get: (b) => catPill(b.driver_category), sort: (b) => b.driver_category },
     { label: 'Ban date', get: (b) => esc(fmtDate(b.ban_date)), sort: (b) => b.ban_date },
-    { label: 'Duration / expiry', get: (b) => `${esc(b.duration_label)}<small class="muted" style="display:block">${b.expiry_date ? 'ends ' + esc(fmtDate(b.expiry_date)) : 'no expiry'}</small>`, sort: (b) => b.expiry_date || '9999' },
+    { label: 'Duration / last day', get: (b) => `${esc(b.duration_label)}<small class="muted" style="display:block">${esc(lastDayText(b))}</small>${b.unban_due ? pill('Unban due', 'amber') : ''}`, sort: (b) => b.last_day || '9999' },
     { label: 'Reason', cls: 'wrap', get: (b) => `<b class="small">${esc(b.reason_category)}</b><br><span class="small">${esc(b.reason)}</span>`, sort: (b) => b.reason_category },
     { label: 'Evidence', get: (b) => b.evidence_count ? pill(plural(b.evidence_count, 'file'), 'blue') : pill('None', 'outline'), sort: (b) => b.evidence_count },
     { label: 'Banned by', get: (b) => esc(b.banned_by_name), sort: (b) => b.banned_by_name },
