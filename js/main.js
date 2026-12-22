@@ -22,7 +22,7 @@ const NAV = [
   ...CAT_ORDER.map((c) => ({ r: 'drivers', cat: c, label: CAT[c], sub: true, count: () => S.drivers.filter((d) => d.category === c).length })),
   { r: 'joining', label: 'Office visits & joining', icon: 'join', count: () => S.joining.filter((j) => JOIN_OPEN.includes(j.joining_status)).length },
   { sec: 'Bans' },
-  { r: 'bans', label: 'Ban management', icon: 'ban', count: () => S.bans.filter((b) => b.effective_status === 'pending_verification').length, alert: true },
+  { r: 'bans', label: 'Ban management', icon: 'ban', count: () => S.bans.filter((b) => b.effective_status === 'pending_verification' || b.unban_due).length, alert: true },
   { r: 'unbans', label: 'Unban', icon: 'unban', count: () => S.unbans.filter((u) => u.approval_status === 'pending').length, alert: true },
   { sec: 'Records' },
   { r: 'activity', label: 'Staff activity', icon: 'log' },
@@ -46,8 +46,16 @@ function shell(inner) {
       <header class="top"><button class="btn menu-btn" data-act="menu" aria-label="Menu">${ICON.menu}</button>
         <div class="search" role="search">${ICON.search}<input id="gsearch" type="search" placeholder="Search any driver: name, Driver ID or mobile number" autocomplete="off" aria-label="Search drivers"><div class="search-drop hidden" id="gdrop"></div></div>
         <div class="top-right"><span class="small muted who-name">${esc(S.me.full_name)} · ${esc(ROLE[S.me.role])}</span></div></header>
-      <main class="content" id="page">${inner}</main>
+      ${dueStrip()}<main class="content" id="page">${inner}</main>
     </div></div>`;
+}
+
+// shown on every page while any ban has reached its last day and is not unbanned
+function dueStrip() {
+  const due = unbanDue();
+  if (!due.length || (S.route.name === 'bans' && F('bans').tab === 'due')) return '';
+  const names = due.slice(0, 3).map((b) => esc(b.driver_name)).join(', ') + (due.length > 3 ? ` and ${due.length - 3} more` : '');
+  return `<a class="due-strip" href="#/bans?tab=due">${ICON.ban}<span><b>${due.length === 1 ? '1 driver' : due.length + ' drivers'} reached the last day of the ban:</b> ${names}. Unban now →</span></a>`;
 }
 
 const PAGES = {
@@ -211,7 +219,7 @@ async function start() {
 // ---------------------------------------------------------------- automatic updates
 // The version of this copy of the app. When a new version is published, change it here,
 // in version.json and in every ?v= in index.html, all to the same value.
-const APP_VERSION = '2026-12-22.3';
+const APP_VERSION = '2026-12-22.4';
 const UPDATE_KEY = 'jdms_update_try';
 let updateTimer = null;
 let updateNoted = false;
