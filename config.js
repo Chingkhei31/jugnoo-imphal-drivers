@@ -1,12 +1,9 @@
 // Jugnoo Imphal – Driver Management System settings.
-// Fill in the two values from your Supabase project:
-//   Supabase dashboard → Project Settings → API (or "Connect")
-//   • Project URL          → supabaseUrl
-//   • anon / publishable key → supabaseAnonKey
-// These two values are safe to keep in this file: the database only lets
-// signed-in staff read or change data (Row Level Security).
+// apiUrl: the web app address of the private Google Apps Script backend
+// (Apps Script editor → Deploy → Manage deployments → Web app URL).
+// This address is safe to keep here: every request is checked against the
+// staff member's own sign-in, and no Google key or token is in this website.
 window.DMS_CONFIG = {
-  supabaseUrl: "https://ezqhummzuulhzdpsjtgb.supabase.co",
-  supabaseAnonKey: "sb_publishable_B242Q2kf8siFM0duWIFjrw_fbluznaZ",
+  apiUrl: "https://script.google.com/macros/s/AKfycby2JliihmW6XfIVxi7wdsjvmsGoGz0r4zON-f-szFZge9UNk_G7tUR-LBaR8RzTBfpr/exec",
   orgName: "Jugnoo Imphal"
 };
