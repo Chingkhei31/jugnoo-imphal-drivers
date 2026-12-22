@@ -9,14 +9,14 @@ function pageUnbans() {
   S.redraw = () => { const el = $('#unban-table'); if (el) el.innerHTML = unbansTable(); };
   const sel = f.driver ? S.byId.get(f.driver) : null;
   const selBans = sel ? S.bans.filter((b) => b.driver_id === sel.id) : [];
-  return `<div class="ph"><div><h1>Unban drivers</h1><p>Search a driver to see their ban status. ${isManager() ? 'Your unbans are approved immediately.' : 'Your unban requests go to a Manager or Admin for approval.'} The original ban record is never deleted.</p></div>
+  return `<div class="ph"><div><h1>Unban drivers</h1><p>Search a driver to see their ban status. ${isManager() ? 'Your unbans are approved immediately.' : 'You can unban a driver yourself from the last day of the ban. Earlier unbans need a Manager or Admin.'} The original ban record is never deleted.</p></div>
     <div class="actions">${exportButtons('export-unbans')}</div></div>
   <div class="card"><div class="card-b"><div id="unban-picker"></div>
     ${sel ? `<div style="margin-top:14px" class="chosen"><div style="flex:1">${driverLine(sel)}<div style="margin-top:6px">${catPill(sel.category)} ${statusPill(sel.status)} ${driverBanBadge(sel) || pill(sel.ban_count ? 'Not banned now' : 'Never banned', 'green')}</div></div><a class="btn sm" href="#/driver/${sel.id}">Open profile</a></div>
       <div style="margin-top:12px">${selBans.length ? selBans.map((b) => {
-        const canUnban = b.status === 'verified' && !S.unbans.some((u) => u.ban_id === b.id && u.approval_status === 'pending') && (isManager() || S.settings?.staff_can_request_unban);
+        const canUnban = unbanAllowed(b) && !S.unbans.some((u) => u.ban_id === b.id && u.approval_status === 'pending');
         return `<div class="ban-card ${b.effective_status === 'active' ? 'active' : ''}"><div class="row1"><div><b>Ban #${b.ban_no} · ${esc(b.reason_category)}</b> ${banPill(b.effective_status)}</div>
-          <div class="actions"><button class="btn sm" data-act="ban" data-id="${b.id}">Details</button>${canUnban ? `<button class="btn sm primary" data-act="unban" data-id="${b.id}">${isManager() ? 'Unban' : 'Request unban'}</button>` : ''}</div></div>
+          <div class="actions"><button class="btn sm" data-act="ban" data-id="${b.id}">Details</button>${canUnban ? `<button class="btn sm primary" data-act="unban" data-id="${b.id}">${unbanDirect(b) ? 'Unban' : 'Request unban'}</button>` : ''}</div></div>
           <div class="small muted" style="margin-top:4px">${esc(b.reason)} · ${esc(fmtDate(b.ban_date))} · ${esc(b.duration_label)} · by ${esc(b.banned_by_name)}</div></div>`;
       }).join('') : '<div class="note">This driver has no bans.</div>'}</div>` : ''}
   </div></div>
@@ -279,8 +279,10 @@ function pageStaff() {
     <div class="card"><div class="card-h"><h2>Ban rules</h2></div><div class="card-b">
       <label class="switch" style="margin-bottom:14px"><input type="checkbox" data-setting="require_independent_ban_verifier" ${st.require_independent_ban_verifier ? 'checked' : ''} ${isAdmin() ? '' : 'disabled'}>
         <span><b>Independent verifier required</b><br><span class="small muted">A Manager/Admin cannot verify a ban they recorded, or approve an unban they requested.</span></span></label>
-      <label class="switch"><input type="checkbox" data-setting="staff_can_request_unban" ${st.staff_can_request_unban ? 'checked' : ''} ${isAdmin() ? '' : 'disabled'}>
-        <span><b>Staff may request unbans</b><br><span class="small muted">Requests wait for a Manager or Admin. Managers and Admins can always unban directly.</span></span></label>
+      <label class="switch" style="margin-bottom:14px"><input type="checkbox" data-setting="staff_can_request_unban" ${st.staff_can_request_unban ? 'checked' : ''} ${isAdmin() ? '' : 'disabled'}>
+        <span><b>Staff may request early unbans</b><br><span class="small muted">Before the last day of a ban, staff requests wait for a Manager or Admin. From the last day, any staff member can unban directly. Managers and Admins can always unban.</span></span></label>
+      <label class="switch"><input type="checkbox" data-setting="ban_alert_email" ${st.ban_alert_email !== false ? 'checked' : ''} ${isAdmin() ? '' : 'disabled'}>
+        <span><b>E-mail staff on the last day of a ban</b><br><span class="small muted">One e-mail at 8 AM to every active staff member, on the ban's last day (a 3-day ban from 22 Dec is reminded on 24 Dec). Each ban is reminded once. The app also shows these under Ban management › Unban due.</span></span></label>
     </div></div>
     <div class="card"><div class="card-h"><h2>How a new staff member gets access</h2></div><div class="card-b small">
       <ol style="margin:0;padding-left:18px;display:grid;gap:6px"><li>An Admin adds them here with their email and role.</li><li>They open this app's link and choose <b>Create my login</b> with that same email.</li><li>They can sign in straight away. Emails not added here cannot create a login.</li><li>To remove access, edit the person and switch the account off. Their history stays.</li></ol>
