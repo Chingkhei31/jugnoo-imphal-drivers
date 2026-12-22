@@ -71,15 +71,47 @@ function base64ToBytes(b64) {
 const PREVIEW_MIME = /^(image\/(png|jpeg|webp|gif)|application\/pdf|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp4|ogg|aac|wav|webm|x-m4a))$/;
 const safeType = (m) => (PREVIEW_MIME.test(m || '') ? m : 'application/octet-stream');
 
+// ---------------------------------------------------------------- small preview of a photo (made on this device, about 160 px)
+async function makeThumb(file, max = 160) {
+  if (!/^image\//i.test(file.type || '')) return null;
+  try {
+    let src, w, h, url = null;
+    if (window.createImageBitmap) {
+      try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (_) { src = await createImageBitmap(file); }
+      w = src.width; h = src.height;
+    } else {
+      url = URL.createObjectURL(file);
+      src = new Image(); src.src = url; await src.decode();
+      w = src.naturalWidth; h = src.naturalHeight;
+    }
+    const k = Math.min(1, max / Math.max(w, h));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(src, 0, 0, c.width, c.height);
+    if (src.close) src.close();
+    if (url) URL.revokeObjectURL(url);
+    let out = c.toDataURL('image/jpeg', 0.72);
+    if (out.length > 38000) out = c.toDataURL('image/jpeg', 0.5);
+    return /^data:image\/jpeg;base64,/.test(out) && out.length <= 38000 ? out : null;
+  } catch (_) { return null; } // e.g. a HEIC photo this browser cannot open: the backend uses Google Drive's picture
+}
+
 // ---------------------------------------------------------------- upload one file into Drive
 // target: { kind: 'ban_evidence', ban_id } | { kind: 'driver_document', driver_id } | { kind: 'joining_document', joining_id }
-async function uploadToDrive(target, file, docType, note, onProgress) {
-  const meta = Object.assign({}, target, { doc_type: docType, file_name: file.name, mime_type: file.type || '', note: note || null });
+// extra: { make_primary } for vehicle photos
+async function uploadToDrive(target, file, docType, note, onProgress, extra = {}) {
+  const meta = Object.assign({}, target, { doc_type: docType, file_name: file.name, mime_type: file.type || '', note: note || null }, extra);
+  const isPhoto = target.kind === 'driver_document' && Object.values(PHOTO_SLOT).includes(docType);
+  const thumb = isPhoto ? await makeThumb(file) : null;
+  if (thumb) meta.thumb = thumb;
   const tick = (n) => { if (onProgress) onProgress(Math.min(1, n / Math.max(file.size, 1))); };
   if (file.size <= SMALL_UPLOAD) {
     tick(0);
     const rec = await api('uploadFile', Object.assign(meta, { data: await blobToBase64(file) }));
     tick(file.size);
+    if (thumb) photoThumbs.set(rec.id, thumb);
     return rec;
   }
   const start = await api('uploadStart', Object.assign(meta, { size: file.size }));
@@ -91,7 +123,7 @@ async function uploadToDrive(target, file, docType, note, onProgress) {
       try { res = await api('uploadChunk', { upload_id: start.upload_id, offset: off, data: await blobToBase64(part) }); break; }
       catch (e) { if (attempt >= 2 || /expired|another staff|out of range/i.test(e.message)) throw e; await sleep(1500); }
     }
-    if (res.done) { tick(file.size); return res.file; }
+    if (res.done) { tick(file.size); if (thumb) photoThumbs.set(res.file.id, thumb); return res.file; }
     off = res.received;
     tick(off);
   }
