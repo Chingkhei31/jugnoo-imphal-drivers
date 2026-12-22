@@ -188,7 +188,7 @@ function loginPage(msg = '', tab = 'in') {
 }
 async function signOut() {
   try { await api('logout'); } catch (_) { /* signed out here anyway */ }
-  Session.save(null); S.me = null; location.hash = ''; loginPage();
+  Session.save(null); S.me = null; forgetThumbs(); location.hash = ''; loginPage();
 }
 
 function setupPage() {
@@ -211,7 +211,7 @@ async function start() {
 // ---------------------------------------------------------------- automatic updates
 // The version of this copy of the app. When a new version is published, change it here,
 // in version.json and in every ?v= in index.html, all to the same value.
-const APP_VERSION = '2026-12-22.2';
+const APP_VERSION = '2026-12-22.3';
 const UPDATE_KEY = 'jdms_update_try';
 let updateTimer = null;
 let updateNoted = false;
@@ -253,7 +253,7 @@ function reloadWhenIdle(latest) {
 (function boot() {
   if (!CFG.apiUrl) return setupPage();
   Session.load();
-  onSignedOut = (msg) => { S.me = null; while (modalStack.length) modalStack[modalStack.length - 1].close(); loginPage(msg); };
+  onSignedOut = (msg) => { S.me = null; forgetThumbs(); while (modalStack.length) modalStack[modalStack.length - 1].close(); loginPage(msg); };
   start();
   checkForUpdate();
   setInterval(() => { if (document.visibilityState === 'visible') checkForUpdate(); }, 10 * 60 * 1000);
