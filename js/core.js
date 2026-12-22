@@ -51,6 +51,7 @@ const ACTION_LABEL = {
   'ban.created': 'Ban recorded', 'ban.verified': 'Ban verified', 'ban.rejected': 'Ban rejected', 'ban.cancelled': 'Ban cancelled',
   'ban.unbanned': 'Ban closed (unbanned)', 'evidence.uploaded': 'Evidence uploaded',
   'unban.requested': 'Unban requested', 'unban.approved': 'Unban approved', 'unban.rejected': 'Unban rejected',
+  'ban.reminder_sent': 'Unban reminder e-mailed',
   'staff.created': 'Staff added', 'staff.updated': 'Staff changed', 'staff.login_linked': 'Staff login created',
   'staff.login_reset': 'Staff login reset', 'settings.updated': 'Settings changed', 'import.completed': 'Spreadsheet imported',
   'file.uploaded': 'Document uploaded', 'file.removed': 'Document removed',
@@ -117,7 +118,20 @@ const banPill = (s) => s && BAN[s] ? pill(BAN[s][0], BAN[s][1]) : '';
 const joinPill = (s) => JOIN[s] ? pill(JOIN[s][0], JOIN[s][1]) : '';
 const rolePill = (r) => pill(ROLE[r] || r, r === 'admin' ? 'dark' : r === 'manager' ? 'purple' : 'outline');
 
+// bans that have reached their last day (a 3-day ban from 22 Dec: 24 Dec) and are not unbanned yet
+const unbanDue = () => S.bans.filter((b) => b.unban_due);
+// anyone may unban from the last day of a ban; before that only a Manager / Admin (or a request, if allowed)
+const unbanDirect = (b) => isManager() || !!b.unban_due;
+const unbanAllowed = (b) => b.status === 'verified' && (unbanDirect(b) || !!S.settings?.staff_can_request_unban);
+function lastDayText(b) {
+  if (!b.last_day) return 'no end date';
+  const t = todayIST();
+  if (b.last_day === t) return 'last day today';
+  if (b.last_day < t) return `last day was ${fmtDate(b.last_day)}`;
+  return `last day ${fmtDate(b.last_day)}`;
+}
 function driverBanBadge(d) {
+  if (S.bans && S.bans.some((b) => b.driver_id === d.id && b.unban_due)) return pill('Unban due', 'amber');
   if (d.ban_state === 'active') return pill(d.active_permanent ? 'Banned · permanent' : `Banned till ${fmtDate(d.active_until)}`, 'solid-red');
   if (d.ban_state === 'pending_verification') return pill('Ban pending verification', 'amber');
   if (d.ban_state === 'scheduled') return pill('Ban verified (starts later)', 'blue');
