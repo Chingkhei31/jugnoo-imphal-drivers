@@ -171,56 +171,52 @@ function loginPage(msg = '', tab = 'in') {
     const btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = 'Please wait…';
     const email = f.email.value.trim().toLowerCase(), pw = f.password.value;
     try {
+      let r;
       if (tab === 'up') {
         if (pw !== f.password2.value) throw new Error('The two passwords are different.');
-        // logins are created by the staff-login server function: only emails added by an Admin are accepted
-        const { data, error } = await sb.functions.invoke('staff-login', { body: { action: 'create_login', email, password: pw } });
-        if (error) {
-          let m = error.message;
-          try { const b = await error.context.json(); if (b && b.error) m = b.error; } catch (_) { /* keep message */ }
-          throw new Error(m);
-        }
-        if (data && data.error) throw new Error(data.error);
-        const { error: e2 } = await sb.auth.signInWithPassword({ email, password: pw });
-        if (e2) throw e2;
+        // only emails added by an Admin in Staff & Settings can create a login
+        r = await api('createLogin', { email, password: pw });
       } else {
-        const { error } = await sb.auth.signInWithPassword({ email, password: pw });
-        if (error) throw error;
+        r = await api('login', { email, password: pw });
       }
+      Session.save(r.token);
       await start();
     } catch (err) {
       loginPage(errMsg(err), tab);
     }
   });
 }
-async function signOut() { await sb.auth.signOut(); S.me = null; location.hash = ''; loginPage(); }
+async function signOut() {
+  try { await api('logout'); } catch (_) { /* signed out here anyway */ }
+  Session.save(null); S.me = null; location.hash = ''; loginPage();
+}
 
 function setupPage() {
   $('#root').innerHTML = `<div class="loading"><div class="card" style="max-width:560px;padding:24px"><h1>Almost ready</h1>
-    <p>This copy of the app is not connected to the database yet. Open <b>config.js</b> and fill in <b>supabaseUrl</b> and <b>supabaseAnonKey</b> from your Supabase project (Project Settings → API).</p></div></div>`;
+    <p>This copy of the app is not connected to its Google backend yet. Open <b>config.js</b> and fill in <b>apiUrl</b> with the web app address of the Apps Script project.</p></div></div>`;
 }
 
 // ---------------------------------------------------------------- start
 async function start() {
-  const { data: { session } } = await sb.auth.getSession();
-  if (!session) return loginPage();
-  const { data: who, error } = await sb.rpc('whoami');
-  if (error) return loginPage(errMsg(error));
-  const me = who && who[0];
-  if (!me) { await sb.auth.signOut(); return loginPage('This login is not linked to a staff member. Ask an Admin to add your email in Staff & Settings.'); }
-  if (!me.is_active) { await sb.auth.signOut(); return loginPage('Your account has been switched off. Please contact an Admin.'); }
-  S.me = me;
+  if (!Session.token) return loginPage();
   $('#root').innerHTML = '<div class="loading"><div><div class="spin"></div>Loading drivers…</div></div>';
-  try { await loadCore(); } catch (e) { $('#root').innerHTML = `<div class="loading"><div class="err">Could not load data: ${esc(errMsg(e))} <button class="btn sm" onclick="location.reload()">Try again</button></div></div>`; return; }
+  try { await loadCore(); } catch (e) {
+    if (e.code === 'auth') return; // the sign-in page is already shown
+    $('#root').innerHTML = `<div class="loading"><div class="err">Could not load data: ${esc(errMsg(e))} <button class="btn sm" onclick="location.reload()">Try again</button></div></div>`;
+    return;
+  }
   render();
 }
 
 (function boot() {
-  if (!initSupabase()) return setupPage();
-  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') { S.me = null; } });
+  if (!CFG.apiUrl) return setupPage();
+  Session.load();
+  onSignedOut = (msg) => { S.me = null; while (modalStack.length) modalStack[modalStack.length - 1].close(); loginPage(msg); };
   start();
   // keep numbers fresh when staff come back to the tab
   document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState === 'visible' && S.me && S.loadedAt && Date.now() - S.loadedAt > 120000 && !modalStack.length) { await loadCore(); render(); }
+    if (document.visibilityState === 'visible' && S.me && S.loadedAt && Date.now() - S.loadedAt > 120000 && !modalStack.length) {
+      try { await loadCore(); render(); } catch (e) { if (e.code !== 'auth') toast(errMsg(e), 'err'); }
+    }
   });
 })();
