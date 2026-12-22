@@ -1,0 +1,22 @@
+# Applies a code change sent as a text patch (patches/*.patch), then removes the patch.
+# If a patch does not apply cleanly, nothing is changed and the run fails.
+name: Apply code patch
+on:
+  push:
+    paths: ['patches/*.patch']
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply and save
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for p in patches/*.patch; do git apply --check "$p"; done
+          for p in patches/*.patch; do git apply "$p"; git rm -q "$p"; done
+          git add -A
+          git commit -m "Apply code patch" || exit 0
+          git push
