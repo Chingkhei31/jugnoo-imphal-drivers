@@ -1,0 +1,43 @@
+# Turns the text copies of the app icons (icons/*.png.b64) into PNG files.
+# It runs only when such a text copy is added; it never touches anything else.
+name: Build app icons
+on:
+  push:
+    paths: ['icons/*.b64', '.github/workflows/build-icons.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  icons:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Make the PNG icons
+        run: |
+          ls icons/*.b64 >/dev/null 2>&1 || exit 0
+          pip install --quiet pillow
+          python - <<'PY'
+          import base64, pathlib
+          from PIL import Image, ImageDraw
+          d = pathlib.Path('icons')
+          for n in ['icon-192', 'icon-maskable-512', 'apple-touch-icon']:
+              (d / f'{n}.png').write_bytes(base64.b64decode((d / f'{n}.png.b64').read_text().strip()))
+          m = Image.open(d / 'icon-maskable-512.png').convert('RGBA')
+          c = round(512 * 0.46 / 0.62); o = (512 - c) // 2
+          big = m.crop((o, o, o + c, o + c)).resize((2048, 2048), Image.LANCZOS)
+          mask = Image.new('L', (2048, 2048), 0)
+          ImageDraw.Draw(mask).rounded_rectangle([0, 0, 2047, 2047], radius=int(2048 * 0.22), fill=255)
+          big.putalpha(mask)
+          big.resize((512, 512), Image.LANCZOS).save(d / 'icon-512.png', optimize=True)
+          PY
+          git rm -q icons/*.b64
+      - name: Save the icons
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add icons
+          git commit -m "Build app icons" || exit 0
+          git push
