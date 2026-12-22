@@ -23,9 +23,15 @@ function driverForm(d = {}, preset = {}) {
     ${field('Verification date', `<input type="date" name="verification_date" value="${val(v.verification_date)}">`, { hint: 'Filled with today automatically when you change the status.' })}
     ${field('Physical / document check', `<input name="physical_verification" value="${val(v.physical_verification)}" placeholder="e.g. Verified, RC pending">`)}
     ${field('Digital check', `<input name="digital_verification" value="${val(v.digital_verification)}">`)}
-    <div class="fieldset">Vehicle and follow-up</div>
+    <div class="fieldset">Vehicle</div>
+    ${field('Vehicle make', `<input name="vehicle_make" list="dl-make" value="${val(v.vehicle_make)}" autocomplete="off" maxlength="60" placeholder="e.g. Maruti Suzuki">`, { hint: 'Choose from the list or type one that is not listed.' })}
+    ${field('Vehicle model', `<input name="vehicle_model" list="dl-model" value="${val(v.vehicle_model)}" autocomplete="off" maxlength="60" placeholder="e.g. Alto K10">`)}
     ${field('Vehicle registration number', `<input name="vehicle_reg_no" value="${val(v.vehicle_reg_no)}" autocomplete="off">`)}
+    ${field('Vehicle colour', `<input name="vehicle_colour" value="${val(v.vehicle_colour)}" autocomplete="off" maxlength="40" placeholder="e.g. White">`)}
+    ${field('Vehicle model year', `<input name="vehicle_year" value="${val(v.vehicle_year)}" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="e.g. 2021">`)}
     ${field('Vehicle ownership', `<input name="vehicle_ownership" value="${val(v.vehicle_ownership)}" placeholder="Owned / Not owned">`)}
+    <datalist id="dl-make"></datalist><datalist id="dl-model"></datalist>
+    <div class="fieldset">Follow-up</div>
     ${field('Call status', `<input name="call_status" value="${val(v.call_status)}" placeholder="Informed / Call not received">`)}
     ${field('Call dates', `<input name="call_dates" value="${val(v.call_dates)}">`)}
     ${field('Office visit', `<input name="office_visit" value="${val(v.office_visit)}" placeholder="Arrived / Not arrived">`)}
@@ -37,12 +43,27 @@ function driverForm(d = {}, preset = {}) {
     title: isNew ? 'Add driver' : `Edit driver – ${d.full_name}`, wide: true, body,
     footer: `<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>${isNew ? 'Add driver' : 'Save changes'}</button>`
   });
+  // make / model suggestions for the chosen service category (Admins keep the list in Staff & settings)
+  const fm = m.el.querySelector('form');
+  const fillModels = () => {
+    const cat = fm.category.value, mk = norm(fm.vehicle_make.value);
+    const pool = (S.vehicle_models || []).filter((x) => x.is_active && (!cat || x.category === cat));
+    const makes = [...new Set(pool.map((x) => x.make))];
+    const models = [...new Set(pool.filter((x) => !mk || norm(x.make) === mk).map((x) => x.model))];
+    m.el.querySelector('#dl-make').innerHTML = makes.map((x) => `<option value="${esc(x)}">`).join('');
+    m.el.querySelector('#dl-model').innerHTML = models.map((x) => `<option value="${esc(x)}">`).join('');
+  };
+  fm.category.addEventListener('change', fillModels);
+  fm.vehicle_make.addEventListener('input', fillModels);
+  fillModels();
   bindForm(m, async (fd) => {
     const row = {};
     const keys = ['full_name', 'driver_uid', 'mobile', 'category', 'registration_date', 'status', 'whatsapp_status', 'whatsapp_added_by',
       'whatsapp_note', 'verification_status', 'verified_by', 'verification_date', 'physical_verification', 'digital_verification',
-      'vehicle_reg_no', 'vehicle_ownership', 'call_status', 'call_dates', 'office_visit', 'timeline_days', 'hq_suspension_status', 'remarks'];
+      'vehicle_reg_no', 'vehicle_ownership', 'call_status', 'call_dates', 'office_visit', 'timeline_days', 'hq_suspension_status', 'remarks',
+      'vehicle_make', 'vehicle_model', 'vehicle_colour', 'vehicle_year'];
     keys.forEach((k) => { const x = (fd[k] ?? '').trim(); row[k] = x === '' ? null : x; });
+    if (row.vehicle_year && !/^\d{4}$/.test(row.vehicle_year)) throw new Error('Vehicle model year must be a 4-digit year, for example 2021.');
     // "Me (automatic)" keeps the earlier person unless the status changes – the database decides
     if (!row.whatsapp_added_by && !isNew) row.whatsapp_added_by = d.whatsapp_status === row.whatsapp_status ? d.whatsapp_added_by : null;
     if (!row.verified_by && !isNew) row.verified_by = d.verification_status === row.verification_status ? d.verified_by : null;
