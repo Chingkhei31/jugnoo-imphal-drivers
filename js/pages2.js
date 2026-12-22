@@ -55,7 +55,7 @@ ACT['export-unbans'] = (el) => exportRows('Unbans', [
 // ---------------------------------------------------------------- activity & accountability
 const ACTION_GROUPS = [
   ['driver.', 'Drivers'], ['driver.verification_verified', 'Driver verified'], ['driver.whatsapp_added', 'Added to WhatsApp'],
-  ['joining.', 'Joining register'], ['ban.', 'Bans'], ['evidence.', 'Evidence'], ['unban.', 'Unbans'], ['staff.', 'Staff'], ['settings.', 'Settings'], ['import.', 'Imports']
+  ['joining.', 'Joining register'], ['ban.', 'Bans'], ['evidence.', 'Evidence'], ['file.', 'Documents'], ['unban.', 'Unbans'], ['staff.', 'Staff'], ['settings.', 'Settings'], ['import.', 'Imports']
 ];
 function pageActivity() {
   const f = F('activity');
@@ -72,17 +72,8 @@ async function afterActivity() {
   const key = (f.from || '') + '|' + (f.to || '');
   if (S.actKey !== key) {
     try {
-      let q = sb.from('activity_log').select('*').order('at', { ascending: false });
-      if (f.from) q = q.gte('at', f.from + 'T00:00:00+05:30');
-      if (f.to) q = q.lte('at', f.to + 'T23:59:59+05:30');
-      const out = [];
-      for (let from = 0; ; from += 1000) {
-        const { data, error } = await q.range(from, from + 999);
-        if (error) throw error;
-        out.push(...data);
-        if (data.length < 1000 || out.length >= 20000) break;
-      }
-      S.activity = out; S.actKey = key;
+      S.activity = await api('activity', { from: f.from ? f.from + 'T00:00:00+05:30' : null, to: f.to ? f.to + 'T23:59:59+05:30' : null, limit: 20000 });
+      S.actKey = key;
     } catch (e) { const b = $('#act-body'); if (b) b.innerHTML = `<div class="err">${esc(errMsg(e))}</div>`; return; }
   }
   drawActivity();
@@ -189,8 +180,8 @@ async function afterQuality() {
   }
   const box = $('#imp-history'); if (!box) return;
   if (!isManager()) { box.innerHTML = '<div class="note">Import history is visible to Managers and Admins.</div>'; return; }
-  const { data, error } = await sb.from('import_batches').select('id,file_name,imported_at,imported_by,summary').order('imported_at', { ascending: false });
-  if (error) { box.innerHTML = `<div class="err">${esc(errMsg(error))}</div>`; return; }
+  let data;
+  try { data = await api('importBatches'); } catch (e) { box.innerHTML = `<div class="err">${esc(errMsg(e))}</div>`; return; }
   S.importBatches = data;
   box.innerHTML = data.length ? data.map((b) => {
     const r = b.summary.result || {}, t = b.summary.totals || {};
@@ -243,8 +234,8 @@ ACT['imp-run'] = async (el) => {
   if (!S.importPayload) return;
   if (!(await confirmBox('Import this spreadsheet into the live database now?', { ok: 'Import now' }))) return;
   el.disabled = true; el.textContent = 'Importing…';
-  const { data, error } = await sb.rpc('import_spreadsheet', { p: S.importPayload });
-  if (error) { el.disabled = false; el.textContent = 'Try again'; return toast(errMsg(error), 'err'); }
+  let data;
+  try { data = await api('importSpreadsheet', { payload: S.importPayload }); } catch (e) { el.disabled = false; el.textContent = 'Try again'; return toast(errMsg(e), 'err'); }
   S.importPayload = null;
   await loadCore();
   toast(`Import complete: ${data.drivers_added} drivers and ${data.joining_added} joining records added.`, 'ok');
@@ -266,12 +257,8 @@ function summarySheets(s) {
 ACT['imp-report-preview'] = () => S.importPayload && exportWorkbook('Import summary ' + todayIST(), summarySheets(S.importPayload.summary));
 ACT['imp-report'] = (el) => { const b = (S.importBatches || []).find((x) => x.id === el.dataset.id); if (b && b.summary.totals) exportWorkbook('Import report ' + dateOfTs(b.imported_at), summarySheets(b.summary)); };
 ACT['imp-rows'] = async (el) => {
-  const out = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await sb.from('import_rows').select('sheet,row_number,block,outcome,target_type,issues,raw').eq('batch_id', el.dataset.id).order('id').range(from, from + 999);
-    if (error) return toast(errMsg(error), 'err');
-    out.push(...data); if (data.length < 1000) break;
-  }
+  let out;
+  try { out = await api('importRows', { batch_id: el.dataset.id }); } catch (e) { return toast(errMsg(e), 'err'); }
   exportRows('Original rows', [['Tab', (r) => r.sheet], ['Row', (r) => r.row_number], ['List', (r) => r.block], ['Outcome', (r) => r.outcome], ['Issues', (r) => (r.issues || []).join(' | ')], ['Original values', (r) => Object.entries(r.raw || {}).map(([k, v]) => `${k}: ${v}`).join(' | ')]], out, 'xlsx');
 };
 
@@ -298,16 +285,15 @@ function pageStaff() {
     <div class="card"><div class="card-h"><h2>How a new staff member gets access</h2></div><div class="card-b small">
       <ol style="margin:0;padding-left:18px;display:grid;gap:6px"><li>An Admin adds them here with their email and role.</li><li>They open this app's link and choose <b>Create my login</b> with that same email.</li><li>They can sign in straight away. Emails not added here cannot create a login.</li><li>To remove access, edit the person and switch the account off. Their history stays.</li></ol>
       <p class="muted" style="margin-bottom:0">Forgotten password: an Admin clicks <b>Reset login</b> next to the person. They then use <b>Create my login</b> again with the same email. Their history stays.</p></div></div>
+    <div class="card"><div class="card-h"><h2>Where the data is kept</h2></div><div class="card-b small">
+      <p style="margin-top:0">All records are saved in a private Google Sheets database and every uploaded file in a private Google Drive folder, sorted by category, Driver ID and document type. Nothing is shared publicly; staff open files only through this app after signing in.</p>
+      <p style="margin-bottom:0">A full copy of the database is saved in Google Drive every night. Admins can also download a full Excel backup with the button above.</p></div></div>
   </div>`;
 }
 ACT['reset-login'] = async (el) => {
   const st = S.staff.find((x) => x.id === el.dataset.id);
   if (!st || !(await confirmBox(`Reset the login of <b>${esc(st.full_name)}</b>? Their current password stops working. They then choose <b>Create my login</b> with the same email (${esc(st.email)}) and set a new password. Their history stays.`, { ok: 'Reset login', danger: true }))) return;
-  const { data, error } = await sb.functions.invoke('staff-login', { body: { action: 'reset_login', staff_id: st.id } });
-  let m = null;
-  if (error) { m = error.message; try { const b = await error.context.json(); if (b && b.error) m = b.error; } catch (_) { /* keep */ } }
-  else if (data && data.error) m = data.error;
-  if (m) return toast(m, 'err');
+  try { await api('resetLogin', { staff_id: st.id }); } catch (e) { return toast(errMsg(e), 'err'); }
   await loadCore(['staff']); toast(`${st.full_name} can now create a new login.`, 'ok'); render();
 };
 ACT['new-staff'] = () => staffForm();
@@ -315,26 +301,25 @@ ACT['edit-staff'] = (el) => staffForm(S.staff.find((s) => s.id === el.dataset.id
 ACT.backup = async (el) => {
   el.disabled = true;
   try {
-    const [act, ev] = await Promise.all([fetchAll('activity_log', '*', 'at', false), fetchAll('ban_evidence_v', '*', 'uploaded_at', true)]);
+    const [act, ev] = await Promise.all([api('activity', { limit: 20000 }), api('allFiles')]);
     const j = (o) => Object.keys(o[0] || {}).filter((k) => typeof o[0][k] !== 'object' || o[0][k] === null || Array.isArray(o[0][k])).map((k) => [k, (r) => Array.isArray(r[k]) ? r[k].join(', ') : r[k]]);
     await exportWorkbook('Jugnoo Imphal DMS backup ' + todayIST(), [
       { name: 'Drivers', cols: DRIVER_EXPORT, rows: S.drivers },
       { name: 'Drivers (raw)', cols: j(S.drivers), rows: S.drivers },
       { name: 'Joining', cols: j(S.joining), rows: S.joining },
       { name: 'Bans', cols: j(S.bans), rows: S.bans },
-      { name: 'Ban evidence', cols: j(ev), rows: ev },
+      { name: 'Files', cols: j(ev), rows: ev },
       { name: 'Unbans', cols: j(S.unbans), rows: S.unbans },
       { name: 'Staff', cols: j(S.staff), rows: S.staff },
       { name: 'Activity log', cols: [['at', (a) => a.at], ['actor', (a) => a.actor_name], ['action', (a) => a.action], ['record', (a) => a.entity_label], ['summary', (a) => a.summary], ['changes', (a) => a.changes ? JSON.stringify(a.changes) : '']], rows: act }
     ]);
-    toast('Backup downloaded. Evidence files stay safely in storage.', 'ok');
+    toast('Backup downloaded. All files stay safely in Google Drive.', 'ok');
   } catch (e) { toast(errMsg(e), 'err'); } finally { el.disabled = false; }
 };
 document.addEventListener('change', async (e) => {
   const c = e.target.closest('[data-setting]');
   if (!c) return;
-  const { error } = await sb.from('app_settings').update({ [c.dataset.setting]: c.checked }).eq('id', true);
-  if (error) { c.checked = !c.checked; return toast(errMsg(error), 'err'); }
+  try { await api('updateSetting', { key: c.dataset.setting, value: c.checked }); } catch (err) { c.checked = !c.checked; return toast(errMsg(err), 'err'); }
   await loadCore(['settings']);
   toast('Setting saved.', 'ok');
 });
