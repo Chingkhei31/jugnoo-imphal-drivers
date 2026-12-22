@@ -106,7 +106,10 @@ function activityList(rows) {
   if (!rows.length) return '<div class="muted">No activity yet.</div>';
   return `<ul class="timeline">${rows.map((a) => `<li><span class="when">${esc(fmtDateTime(a.at))}</span><span><b>${esc(a.actor_name)}</b> · ${esc(ACTION_LABEL[a.action] || a.action)}${a.entity_label ? ` – ${a.driver_id && S.byId.has(a.driver_id) ? `<a href="#/driver/${a.driver_id}">${esc(a.entity_label)}</a>` : esc(a.entity_label)}` : ''}<br><span class="small muted">${esc(a.summary || '')}</span></span></li>`).join('')}</ul>`;
 }
-ACT.refresh = async () => { await loadCore(); toast('Data refreshed.', 'ok'); render(); };
+ACT.refresh = async (el) => withBusy(el, 'Refreshing…', async () => {
+  try { await loadCore(null, { fresh: true }); } catch (e) { return toast(errMsg(e), 'err'); } // read the spreadsheet itself
+  toast('Data refreshed.', 'ok'); render();
+});
 ACT.go = (el) => { location.hash = el.dataset.href; };
 ACT['export-cat-stats'] = (el) => {
   const rows = CAT_ORDER.map((k) => { const d = S.drivers.filter((x) => x.category === k); return { k, d }; });
@@ -250,7 +253,7 @@ function pageProfile(id) {
   ], joins, { rowAttrs: (j) => `class="click" data-act="joining" data-id="${j.id}"`, pageSize: 100 }) : '<div class="note">No office-visit or joining record linked to this driver.</div>'}
   <div class="sec-title"><h2>Staff activity history</h2></div>
   <div class="card"><div class="card-b" id="pro-activity"><div class="muted small">Loading…</div></div></div>
-  ${d.original_data ? `<div class="card" style="margin-top:14px"><div class="card-b">${rawDetails(d.original_data)}</div></div>` : ''}`;
+  <div id="pro-raw"></div>`;
 }
 function banCard(b, unb) {
   const eff = b.effective_status;
@@ -275,6 +278,8 @@ async function afterProfile() {
   if (S.profileId !== id) return; // moved to another page meanwhile
   const box = $('#pro-activity');
   if (box) box.innerHTML = activityList(ex.activity);
+  const raw = $('#pro-raw');
+  if (raw && ex.original_data) raw.innerHTML = `<div class="card" style="margin-top:14px"><div class="card-b">${rawDetails(ex.original_data)}</div></div>`;
   drawDocs($('#pro-docs'), { kind: 'driver_document', driver_id: id }, ex.files.filter((f) => f.kind !== 'ban_evidence'));
   const dd = S.byId.get(id), vbox = $('#pro-vphotos');
   if (dd && vbox) {
