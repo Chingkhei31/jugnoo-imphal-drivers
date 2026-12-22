@@ -100,7 +100,17 @@ function mobileKey(p) {
   if (x.length === 11 && x.startsWith('0')) return x.slice(1);
   return x;
 }
-function norm(s) { return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+const normMemo = new Map();
+function norm(s) {
+  const key = String(s || '');
+  let v = normMemo.get(key);
+  if (v === undefined) {
+    v = key.toLowerCase().replace(/\s+/g, ' ').trim();
+    if (normMemo.size > 30000) normMemo.clear();
+    normMemo.set(key, v);
+  }
+  return v;
+}
 function initials(n) { return String(n || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase(); }
 function plural(n, one, many) { return `${n} ${n === 1 ? one : (many || one + 's')}`; }
 function num(n) { return Number(n || 0).toLocaleString('en-IN'); }
@@ -159,7 +169,7 @@ const ICON = {
 // ---------------------------------------------------------------- state
 const S = {
   me: null, staff: [], settings: null, drivers: [], joining: [], bans: [], unbans: [],
-  byId: new Map(), f: {}, ui: {}, page: null, redraw: null, loading: false
+  byId: new Map(), f: {}, ui: {}, page: null, redraw: null, loading: false, seen: {}
 };
 const isManager = () => S.me && (S.me.role === 'admin' || S.me.role === 'manager');
 const isAdmin = () => S.me && S.me.role === 'admin';
@@ -175,18 +185,77 @@ function errMsg(e) {
   return m;
 }
 
-async function loadCore(parts) {
+async function loadCore(parts, opts = {}) {
   const want = parts || ['staff', 'settings', 'drivers', 'joining', 'bans', 'unbans', 'vehicle_models'];
   // bans change the driver list (ban badges), so they always come together
   if (want.includes('bans') && !want.includes('drivers')) want.push('drivers');
-  const d = await api('bootstrap', { parts: want });
+  // lite: without the original spreadsheet rows (the profile loads those); compact: a third of the size
+  const d = await api('bootstrap', { parts: want, lite: true, compact: true, fresh: !!opts.fresh });
   if (d.me) S.me = d.me;
-  for (const k of want) if (d[k] !== undefined) S[k] = d[k];
+  for (const k of want) {
+    if (d[k] === undefined) continue;
+    S[k] = unpackRows(d[k]);
+    S.seen[k] = { t: d.t || 0, by: new Map() }; // server time of this full list
+  }
   S.byId = new Map(S.drivers.map((x) => [x.id, x]));
   S.loadedAt = new Date();
+  S.syncOK = String(d.version || '') >= '2026-12-22.5'; // this backend sends changed records back after every save
 }
-// after a ban / unban action the driver view changes too
-const reloadBans = () => loadCore(['bans', 'unbans', 'drivers']);
+// Records sent back with a save: put them in place of the old ones (no need to download everything again)
+const tsOf = (v) => { const t = Date.parse(v); return isNaN(t) ? 0 : t; };
+function applySync(s) {
+  if (s.reload) { loadCore().then(() => { if (S.page && !modalStack.length) render(); }).catch((e) => toast(errMsg(e), 'err')); return; }
+  const removed = s.removed || {}, t = s.t || 0;
+  // answers can arrive out of order (uploads run side by side): never put an older record over a newer one
+  const newer = (key, id) => {
+    const seen = S.seen[key] || (S.seen[key] = { t: 0, by: new Map() });
+    if (t && (t < seen.t || t < (seen.by.get(id) || 0))) return false;
+    seen.by.set(id, t);
+    return true;
+  };
+  const merge = (key, list, cmp) => {
+    const gone = (removed[key] || []).filter((id) => newer(key, id));
+    const keep = (list || []).filter((x) => newer(key, x.id));
+    if (!keep.length && !gone.length) return;
+    const m = new Map(S[key].map((x) => [x.id, x]));
+    keep.forEach((x) => m.set(x.id, x));
+    gone.forEach((id) => m.delete(id));
+    S[key] = Array.from(m.values()).sort(cmp);
+  };
+  merge('drivers', s.drivers, (a, b) => a.serial_no - b.serial_no);
+  merge('bans', s.bans, (a, b) => b.ban_no - a.ban_no);
+  merge('unbans', s.unbans, (a, b) => tsOf(b.created_at) - tsOf(a.created_at));
+  merge('joining', s.joining, (a, b) => b.serial_no - a.serial_no);
+  if (s.staff && newer('staff', '*')) S.staff = s.staff;
+  if (s.settings && newer('settings', '*')) S.settings = s.settings;
+  if (s.vehicle_models && newer('vehicle_models', '*')) S.vehicle_models = s.vehicle_models;
+  if (s.drivers || (removed.drivers || []).length) S.byId = new Map(S.drivers.map((x) => [x.id, x]));
+}
+onSync = applySync;
+// after a save: the changed records already came back with the answer; older backends need a reload
+async function afterSave(parts) { if (!S.syncOK) await loadCore(parts); }
+const reloadBans = () => afterSave(['bans', 'unbans', 'drivers']);
+
+// Run fn over items, a few at a time (uploads go side by side instead of one after another)
+async function runPool(items, size, fn) {
+  let next = 0;
+  const worker = async () => { while (next < items.length) { const i = next++; await fn(items[i], i); } };
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, worker));
+}
+
+// A button that saves: disabled (with all buttons beside it) until the answer comes, so it cannot be sent twice
+async function withBusy(btn, label, fn) {
+  if (!btn || btn.dataset.busy) return;
+  const bar = btn.closest('.modal-f, .actions') || btn.parentElement;
+  const all = bar ? Array.from(bar.querySelectorAll('button')) : [btn];
+  const was = all.map((b) => b.disabled), txt = btn.textContent;
+  btn.dataset.busy = '1'; all.forEach((b) => { b.disabled = true; }); btn.textContent = label;
+  try { return await fn(); } finally {
+    delete btn.dataset.busy;
+    all.forEach((b, i) => { b.disabled = was[i]; });
+    btn.textContent = txt;
+  }
+}
 
 // ---------------------------------------------------------------- toasts
 function toast(msg, type = '') {
@@ -290,12 +359,15 @@ function sortRows(rows, cols, st) {
   if (!c) return rows;
   const fn = c.sort || ((r) => (c.text ? c.text(r) : ''));
   const dir = st.dir === 'desc' ? -1 : 1;
-  return rows.slice().sort((a, b) => {
-    const x = fn(a), y = fn(b);
-    if (x == null || x === '') return 1;
-    if (y == null || y === '') return -1;
-    return (x > y ? 1 : x < y ? -1 : 0) * dir;
+  // each row's sort value is worked out once, not on every comparison
+  const keyed = rows.map((r, i) => ({ r, k: fn(r), i }));
+  keyed.sort((a, b) => {
+    const x = a.k, y = b.k;
+    const ex = x == null || x === '', ey = y == null || y === '';
+    if (ex || ey) return ex && ey ? a.i - b.i : ex ? 1 : -1;
+    return (x > y ? 1 : x < y ? -1 : 0) * dir || a.i - b.i;
   });
+  return keyed.map((x) => x.r);
 }
 function tableHTML(key, cols, rows, { rowAttrs, pageSize = 50, empty = 'Nothing to show.' } = {}) {
   const st = (S.ui[key] = S.ui[key] || { sort: null, dir: 'asc', page: 0 });
