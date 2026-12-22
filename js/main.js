@@ -41,7 +41,7 @@ function shell(inner) {
   return `<div class="app">
     <aside class="side" id="side"><div class="brand"><div class="brand-mark">J</div><div><b>${esc(CFG.orgName || 'Jugnoo Imphal')}</b><small>Driver Management</small></div></div>
       <nav class="nav" aria-label="Main">${nav}</nav>
-      <div class="side-foot"><b>${esc(S.me.full_name)}</b><span>${esc(ROLE[S.me.role])}</span> · <a href="#" data-act="password" style="color:#c9ced8">Password</a> · <a href="#" data-act="logout" style="color:#c9ced8">Sign out</a></div></aside>
+      <div class="side-foot"><b>${esc(S.me.full_name)}</b><span>${esc(ROLE[S.me.role])}</span> · <a href="#" data-act="password" style="color:#c9ced8">Password</a> · <a href="#" data-act="logout" style="color:#c9ced8">Sign out</a><div data-install-slot="side">${installLink('side')}</div></div></aside>
     <div class="main">
       <header class="top"><button class="btn menu-btn" data-act="menu" aria-label="Menu">${ICON.menu}</button>
         <div class="search" role="search">${ICON.search}<input id="gsearch" type="search" placeholder="Search any driver: name, Driver ID or mobile number" autocomplete="off" aria-label="Search drivers"><div class="search-drop hidden" id="gdrop"></div></div>
@@ -171,6 +171,7 @@ function loginPage(msg = '', tab = 'in') {
         <button class="btn primary" style="width:100%;height:44px" type="submit">${tab === 'up' ? 'Create my login' : 'Sign in'}</button>
       </form>
       ${tab === 'in' ? '<p class="small muted" style="margin-top:16px">Forgot your password? Ask an Admin to reset it.</p>' : ''}
+      <div data-install-slot="login">${installLink('login')}</div>
     </div></div></div>`;
   $$('[data-tab]').forEach((b) => b.onclick = () => loginPage('', b.dataset.tab));
   $('#auth-form').addEventListener('submit', async (e) => {
@@ -219,7 +220,7 @@ async function start() {
 // ---------------------------------------------------------------- automatic updates
 // The version of this copy of the app. When a new version is published, change it here,
 // in version.json and in every ?v= in index.html, all to the same value.
-const APP_VERSION = '2026-12-22.5';
+const APP_VERSION = '2026-12-22.6';
 const UPDATE_KEY = 'jdms_update_try';
 let updateTimer = null;
 let updateNoted = false;
@@ -256,6 +257,41 @@ function reloadWhenIdle(latest) {
   if (updateBusy()) { updateTimer = setTimeout(() => reloadWhenIdle(latest), 5000); return; } // wait for forms, uploads and saves
   try { sessionStorage.setItem(UPDATE_KEY, latest); } catch (_) { /* ignore */ }
   location.reload();
+}
+
+// ---------------------------------------------------------------- install as an app
+// Android / computer: Chrome offers an install prompt, shown from our "Install app" link.
+// iPhone / iPad: Safari has no prompt, so the link shows the Add to Home Screen steps.
+let installEvt = null;
+const isStandalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function installLink(where) {
+  if (isStandalone() || !(installEvt || isIOS())) return '';
+  return where === 'side'
+    ? `<a href="#" data-act="install-app" class="install-link">${ICON.dl}<span>Install app on this device</span></a>`
+    : `<button type="button" class="btn" data-act="install-app" style="width:100%;margin-top:14px">${ICON.dl} Install app on this phone</button>`;
+}
+function refreshInstallLinks() { $$('[data-install-slot]').forEach((el) => { el.innerHTML = installLink(el.dataset.installSlot); }); }
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; refreshInstallLinks(); });
+window.addEventListener('appinstalled', () => { installEvt = null; refreshInstallLinks(); toast('App installed. Open it from the home screen icon.', 'ok'); });
+ACT['install-app'] = async () => {
+  if (installEvt) {
+    const e = installEvt; installEvt = null;
+    try { await e.prompt(); await e.userChoice; } catch (_) { /* closed */ }
+    refreshInstallLinks();
+    return;
+  }
+  openModal({
+    title: 'Install on iPhone / iPad',
+    body: `<ol style="margin:0 0 12px;padding-left:20px;line-height:1.9"><li>Open this page in <b>Safari</b>.</li>
+      <li>Tap the <b>Share</b> button (the square with an arrow).</li>
+      <li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol>
+      <p class="small muted" style="margin:0">A <b>J</b> icon appears on the home screen and opens the app full-screen. Sign in once inside the app.</p>`,
+    footer: '<button class="btn primary" data-close>OK</button>'
+  });
+};
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* the app works without it */ }); });
 }
 
 (function boot() {

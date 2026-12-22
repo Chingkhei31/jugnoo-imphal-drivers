@@ -205,6 +205,7 @@ function pageProfile(id) {
       ${d.whatsapp_status !== 'added' ? '<button class="btn" data-act="wa-added">Mark added to WhatsApp</button>' : ''}
       ${d.verification_status !== 'verified' ? '<button class="btn" data-act="mark-verified">Mark verified</button>' : ''}
       <button class="btn danger" data-act="new-ban">${ICON.ban} Record ban</button>
+      ${isAdmin() ? '<button class="btn" data-act="drive-folder" title="Open this driver\'s private folder in Google Drive">Drive folder</button>' : ''}
       ${isAdmin() ? '<button class="btn ghost" data-act="del-driver" title="Delete driver">Delete</button>' : ''}</div></div>
   ${banner}
   <div class="card photos-card"><div class="card-h"><h2>Photos</h2><span class="small muted">Stored in Google Drive · only signed-in staff can see them</span></div>
@@ -308,6 +309,22 @@ ACT['mark-verified'] = async () => {
 };
 ACT['new-ban'] = () => banForm(S.route.name === 'driver' ? profileDriver() : null);
 ACT['del-driver'] = () => deleteDriver(profileDriver());
+// Admin: open the driver's private Drive folder. The tab is opened at the click so
+// phones and browsers do not block it, then pointed at the folder.
+ACT['drive-folder'] = async (el) => {
+  const d = profileDriver(); if (!d) return;
+  const w = window.open('', '_blank');
+  if (w) { try { w.opener = null; w.document.title = 'Opening Drive folder…'; w.document.body.textContent = 'Opening the Google Drive folder…'; } catch (e) { /* ignore */ } }
+  el.disabled = true;
+  try {
+    const r = await api('driverFolder', { driver_id: d.id });
+    if (w && !w.closed) w.location.href = r.url;
+    else window.location.href = r.url;
+  } catch (e) {
+    if (w && !w.closed) w.close();
+    toast(errMsg(e), 'err');
+  } finally { el.disabled = false; }
+};
 ACT.ban = (el) => banDetail(el.dataset.id);
 ACT.joining = (el) => { const j = S.joining.find((x) => x.id === el.dataset.id); if (j) joiningDetail(j); };
 
