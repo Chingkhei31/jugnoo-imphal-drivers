@@ -257,3 +257,5 @@ details.raw td{padding:4px 10px 4px 0;vertical-align:top}
   .ph h1{font-size:20px}
 }
 @media print{.side,.top,.actions,.filters,.chips,.tabs{display:none!important}.app{display:block}}
+.docs-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+.viewer-body audio{width:min(520px,100%)}
