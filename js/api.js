@@ -16,7 +16,12 @@ const Session = {
 };
 
 let onSignedOut = null; // set by main.js: shows the sign-in page
+let apiInFlight = 0; // requests still waiting for an answer (an automatic update waits for these)
 async function api(action, args = {}) {
+  apiInFlight++;
+  try { return await apiCall(action, args); } finally { apiInFlight--; }
+}
+async function apiCall(action, args) {
   if (!CFG.apiUrl) throw new Error('This copy of the app is not connected to its Google backend yet (apiUrl in config.js).');
   const body = JSON.stringify({ action, args, token: Session.token });
   let res;
