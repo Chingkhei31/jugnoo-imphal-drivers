@@ -10,9 +10,11 @@ async function mountDocs(el, target, opts = {}) {
   el.innerHTML = '<div class="muted small">Loading documents…</div>';
   let list;
   try {
-    list = target.kind === 'joining_document'
-      ? await api('joiningFiles', { joining_id: target.joining_id })
-      : (await api('driverExtras', { driver_id: target.driver_id })).files.filter((f) => f.kind !== 'ban_evidence');
+    if (target.kind === 'joining_document') {
+      const x = await api('joiningExtras', { joining_id: target.joining_id });
+      list = x.files;
+      if (opts.raw && opts.raw.isConnected) opts.raw.innerHTML = x.original_data ? rawDetails(x.original_data) : '';
+    } else list = (await api('driverExtras', { driver_id: target.driver_id })).files.filter((f) => f.kind !== 'ban_evidence');
   } catch (e) { el.innerHTML = `<div class="err">${esc(errMsg(e))}</div>`; return; }
   drawDocs(el, target, list, opts);
 }
@@ -73,15 +75,18 @@ function uploadDocsForm(target, done) {
   bindForm(m, async (fd) => {
     if (!files.length) throw new Error('Choose at least one file.');
     if (files.some((f) => !f.type)) throw new Error('Choose the document type for every file.');
-    const failed = [];
+    const failed = [], todo = files.slice(), prog = todo.map(() => 0);
     let doneCount = 0;
-    for (const f of files.slice()) {
+    const show = () => { btn.textContent = `Uploading ${doneCount} of ${todo.length} done · ${Math.round(prog.reduce((a, b) => a + b, 0) / todo.length * 100)}%`; };
+    show();
+    await runPool(todo, 3, async (f, i) => { // three files at a time
       try {
-        await uploadToDrive(target, f.file, f.type, fd.note, (p) => { btn.textContent = `Uploading ${doneCount + failed.length + 1} of ${files.length + doneCount} · ${Math.round(p * 100)}%`; });
+        await uploadToDrive(target, f.file, f.type, fd.note, (p) => { prog[i] = p; show(); });
         files.splice(files.indexOf(f), 1);
         doneCount++;
       } catch (e) { console.error(e); failed.push(f.file.name + ': ' + errMsg(e)); }
-    }
+      prog[i] = 1; show();
+    });
     draw();
     if (doneCount) { toast(`${plural(doneCount, 'document')} saved in Google Drive.`, 'ok'); await done(); }
     if (failed.length) throw new Error('Not uploaded: ' + failed.join('; ') + '. Press Upload to try these again.');
@@ -105,7 +110,7 @@ function removeDocForm(f, done) {
 // ---------------------------------------------------------------- driver and vehicle photos
 // After a photo change: fresh driver list (main photos), then the page again
 async function photosChanged() {
-  await loadCore(['drivers']);
+  await afterSave(['drivers']);
   if (S.page) render();
 }
 
