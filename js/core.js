@@ -50,7 +50,8 @@ const ACTION_LABEL = {
   'ban.unbanned': 'Ban closed (unbanned)', 'evidence.uploaded': 'Evidence uploaded',
   'unban.requested': 'Unban requested', 'unban.approved': 'Unban approved', 'unban.rejected': 'Unban rejected',
   'staff.created': 'Staff added', 'staff.updated': 'Staff changed', 'staff.login_linked': 'Staff login created',
-  'staff.login_reset': 'Staff login reset', 'settings.updated': 'Settings changed', 'import.completed': 'Spreadsheet imported'
+  'staff.login_reset': 'Staff login reset', 'settings.updated': 'Settings changed', 'import.completed': 'Spreadsheet imported',
+  'file.uploaded': 'Document uploaded', 'file.removed': 'Document removed'
 };
 
 // ---------------------------------------------------------------- helpers
@@ -146,58 +147,22 @@ const staffName = (id) => (S.staff.find((s) => s.id === id) || {}).full_name || 
 const activeStaff = () => S.staff.filter((s) => s.is_active).sort((a, b) => a.full_name.localeCompare(b.full_name));
 const F = (page) => (S.f[page] = S.f[page] || {});
 
-// ---------------------------------------------------------------- supabase
-let sb = null;
-function initSupabase() {
-  if (!CFG.supabaseUrl || !CFG.supabaseAnonKey || !window.supabase) return false;
-  sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
-  });
-  return true;
-}
-
+// ---------------------------------------------------------------- backend (see api.js)
 function errMsg(e) {
   if (!e) return 'Something went wrong.';
-  let m = e.message || e.error_description || e.msg || String(e);
-  if (/STAFF_NOT_REGISTERED|Database error saving new user/i.test(m)) {
-    return 'This email is not registered as Jugnoo Imphal staff. Ask the admin to add your email in Staff & Settings first.';
-  }
-  if (/drivers_uid_key/.test(m)) return 'Another driver already has this Driver ID. Each driver must have a unique Driver ID.';
-  if (/Invalid login credentials/i.test(m)) return 'Wrong email or password.';
-  if (/not authorized|confirmation email|sending.*email/i.test(m)) return 'Supabase could not send a confirmation email. An Admin must turn off "Confirm email" in Supabase → Authentication → Sign In / Providers → Email, then try again.';
-  if (/Email not confirmed/i.test(m)) return 'This login has not been confirmed yet. An Admin can confirm it in Supabase → Authentication → Users.';
-  if (/User already registered/i.test(m)) return 'A login already exists for this email. Use Sign in instead.';
-  if (/Failed to fetch|NetworkError/i.test(m)) return 'Cannot reach the server. Check the internet connection and try again.';
-  if (/row-level security/i.test(m)) return 'You do not have permission to do this.';
-  return m.replace(/^ERROR:\s*/, '');
-}
-
-async function fetchAll(table, select = '*', orderCol = 'created_at', asc = false) {
-  const out = [];
-  const size = 1000;
-  for (let from = 0; ; from += size) {
-    let q = sb.from(table).select(select).range(from, from + size - 1);
-    if (orderCol) q = q.order(orderCol, { ascending: asc, nullsFirst: false });
-    const { data, error } = await q;
-    if (error) throw error;
-    out.push(...data);
-    if (data.length < size) break;
-  }
-  return out;
+  const m = e.message || String(e);
+  if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'Cannot reach the server. Check the internet connection and try again.';
+  return m;
 }
 
 async function loadCore(parts) {
   const want = parts || ['staff', 'settings', 'drivers', 'joining', 'bans', 'unbans'];
-  const jobs = {
-    staff: () => fetchAll('staff_members', '*', 'full_name', true).then((r) => (S.staff = r)),
-    settings: () => sb.from('app_settings').select('*').maybeSingle().then(({ data, error }) => { if (error) throw error; S.settings = data; }),
-    drivers: () => fetchAll('drivers_v', '*', 'serial_no', true).then((r) => (S.drivers = r)),
-    joining: () => fetchAll('joining_v', '*', 'serial_no', false).then((r) => (S.joining = r)),
-    bans: () => fetchAll('bans_v', '*', 'ban_no', false).then((r) => (S.bans = r)),
-    unbans: () => fetchAll('unbans_v', '*', 'created_at', false).then((r) => (S.unbans = r))
-  };
-  await Promise.all(want.map((k) => jobs[k]()));
-  S.byId = new Map(S.drivers.map((d) => [d.id, d]));
+  // bans change the driver list (ban badges), so they always come together
+  if (want.includes('bans') && !want.includes('drivers')) want.push('drivers');
+  const d = await api('bootstrap', { parts: want });
+  if (d.me) S.me = d.me;
+  for (const k of want) if (d[k] !== undefined) S[k] = d[k];
+  S.byId = new Map(S.drivers.map((x) => [x.id, x]));
   S.loadedAt = new Date();
 }
 // after a ban / unban action the driver view changes too
@@ -402,44 +367,60 @@ const DRIVER_EXPORT = [
   ['Last Updated', (d) => fmtDateTime(d.updated_at)], ['Last Updated By', (d) => d.updated_by_name]
 ];
 
-// ---------------------------------------------------------------- evidence files
-const urlCache = new Map();
-async function signedUrls(paths) {
-  const need = paths.filter((p) => { const c = urlCache.get(p); return !c || c.exp < Date.now(); });
-  if (need.length) {
-    const { data, error } = await sb.storage.from('ban-evidence').createSignedUrls(need, 3600);
-    if (error) throw error;
-    for (const r of data) if (r.signedUrl) urlCache.set(r.path, { url: r.signedUrl, exp: Date.now() + 3300 * 1000 });
-  }
-  return Object.fromEntries(paths.map((p) => [p, (urlCache.get(p) || {}).url]));
-}
+// ---------------------------------------------------------------- files (stored in Google Drive, read through the backend)
 const isImg = (e) => /^image\/(png|jpe?g|webp|gif)/.test(e.mime_type || '') || /\.(png|jpe?g|webp|gif)$/i.test(e.file_name);
 function extOf(n) { const m = /\.([a-z0-9]+)$/i.exec(n || ''); return m ? m[1].toUpperCase() : 'FILE'; }
+const fileKey = (e) => e.file_path || e.id;
 
 function evidenceGrid(list, urls) {
   if (!list.length) return '';
   return `<div class="ev-grid">${list.map((e, i) => `<button type="button" class="ev" data-act="view-ev" data-i="${i}" title="${esc(e.file_name)}">
-    <div class="th">${isImg(e) && urls[e.file_path] ? `<img src="${esc(urls[e.file_path])}" alt="${esc(e.evidence_type)}" loading="lazy">` : esc(extOf(e.file_name))}</div>
-    <div class="cap"><b>${esc(e.evidence_type)}</b>${esc(fmtDate(dateOfTs(e.uploaded_at)))} · ${esc(e.uploaded_by_name || staffName(e.uploaded_by))}</div></button>`).join('')}</div>`;
+    <div class="th">${urls[fileKey(e)] ? `<img src="${esc(urls[fileKey(e)])}" alt="" loading="lazy" onerror="this.parentNode.textContent='${extOf(e.file_name).replace(/[^A-Z0-9]/g, '')}'">` : esc(extOf(e.file_name))}</div>
+    <div class="cap"><b>${esc(e.evidence_type || e.doc_type)}</b>${esc(fmtDate(dateOfTs(e.uploaded_at)))} · ${esc(e.uploaded_by_name || staffName(e.uploaded_by))}${e.size_bytes ? ' · ' + esc(fileSize(e.size_bytes)) : ''}</div></button>`).join('')}</div>`;
 }
-function openViewer(list, i, urls) {
-  const show = (k) => {
-    const e = list[k]; const u = urls[e.file_path];
-    let inner = `<p style="color:#fff">Preview not available. <a style="color:#ffd166" href="${esc(u)}" target="_blank" rel="noopener">Open the file</a></p>`;
-    if (isImg(e)) inner = `<img src="${esc(u)}" alt="${esc(e.file_name)}">`;
-    else if (/pdf/.test(e.mime_type || '') || /\.pdf$/i.test(e.file_name)) inner = `<iframe src="${esc(u)}" title="${esc(e.file_name)}"></iframe>`;
-    else if (/^video\//.test(e.mime_type || '')) inner = `<video src="${esc(u)}" controls></video>`;
-    v.innerHTML = `<div class="viewer-top"><div><b>${esc(e.evidence_type)}</b> · ${esc(e.file_name)}<div class="small" style="color:#b9c0cc">Uploaded ${esc(fmtDateTime(e.uploaded_at))} by ${esc(e.uploaded_by_name || staffName(e.uploaded_by))}${e.note ? ' · ' + esc(e.note) : ''}</div></div>
+// Full-screen preview with download. onRemove(file) is offered to Admins for documents.
+function openViewer(list, i, urls, onRemove) {
+  let cur = i;
+  const show = async (k) => {
+    cur = k;
+    const e = list[k];
+    const head = `<div class="viewer-top"><div><b>${esc(e.evidence_type || e.doc_type)}</b> · ${esc(e.file_name)}<div class="small" style="color:#b9c0cc">${e.size_bytes ? esc(fileSize(e.size_bytes)) + ' · ' : ''}Uploaded ${esc(fmtDateTime(e.uploaded_at))} by ${esc(e.uploaded_by_name || staffName(e.uploaded_by))}${e.note ? ' · ' + esc(e.note) : ''}</div></div>
       ${list.length > 1 ? `<button class="btn sm" data-k="${(k - 1 + list.length) % list.length}">‹</button><span class="small">${k + 1} / ${list.length}</span><button class="btn sm" data-k="${(k + 1) % list.length}">›</button>` : ''}
-      <a class="btn sm" href="${esc(u)}" target="_blank" rel="noopener">Open in new tab</a><button class="x" data-x aria-label="Close">×</button></div>
-      <div class="viewer-body">${inner}</div>`;
+      <button class="btn sm" data-dl>${ICON.dl} Download</button>${onRemove && e.kind !== 'ban_evidence' && isAdmin() ? '<button class="btn sm danger" data-rm>Remove</button>' : ''}<button class="x" data-x aria-label="Close">×</button></div>`;
+    v.innerHTML = head + `<div class="viewer-body"><div style="color:#fff;text-align:center"><div class="spin"></div><div id="vprog" class="small">Opening the file from Google Drive…</div></div></div>`;
+    const big = e.size_bytes > 40 * 1024 * 1024 && !/^image\//.test(e.mime_type || '');
+    if (big) {
+      v.querySelector('.viewer-body').innerHTML = `<p style="color:#fff;text-align:center">This file is ${esc(fileSize(e.size_bytes))}. Use <b>Download</b> to save it to this device and open it there.</p>`;
+      return;
+    }
+    let url;
+    try {
+      url = await fileBlobUrl(e, (p) => { const el = v.querySelector('#vprog'); if (el) el.textContent = `Opening… ${Math.round(p * 100)}%`; });
+    } catch (err) {
+      if (cur === k) v.querySelector('.viewer-body').innerHTML = `<p style="color:#fff">Could not open the file: ${esc(errMsg(err))}</p>`;
+      return;
+    }
+    if (cur !== k || !v.isConnected) return;
+    const m = e.mime_type || '';
+    let inner = `<p style="color:#fff;text-align:center">This type of file cannot be shown here.<br>Use <b>Download</b> to open it on this device.</p>`;
+    if (isImg(e)) inner = `<img src="${esc(url)}" alt="${esc(e.file_name)}">`;
+    else if (m === 'application/pdf') inner = `<iframe src="${esc(url)}" title="${esc(e.file_name)}"></iframe><p class="small" style="color:#b9c0cc;margin:6px 0 0">If the PDF does not show on this phone, use Download.</p>`;
+    else if (/^video\/(mp4|webm|quicktime)/.test(m)) inner = `<video src="${esc(url)}" controls playsinline></video>`;
+    else if (/^audio\//.test(m)) inner = `<audio src="${esc(url)}" controls></audio>`;
+    v.querySelector('.viewer-body').innerHTML = inner;
   };
   const v = document.createElement('div');
   v.className = 'viewer';
-  v.addEventListener('click', (ev) => {
+  v.addEventListener('click', async (ev) => {
     const b = ev.target.closest('[data-k]');
-    if (b) show(Number(b.dataset.k));
-    else if (ev.target.closest('[data-x]') || ev.target.classList.contains('viewer-body')) v.remove();
+    if (b) return show(Number(b.dataset.k));
+    if (ev.target.closest('[data-dl]')) {
+      const btn = ev.target.closest('[data-dl]'); btn.disabled = true;
+      try { await downloadFile(list[cur]); } catch (err) { toast('Download failed: ' + errMsg(err), 'err'); } finally { btn.disabled = false; }
+      return;
+    }
+    if (ev.target.closest('[data-rm]')) { v.remove(); return onRemove(list[cur]); }
+    if (ev.target.closest('[data-x]') || ev.target.classList.contains('viewer-body')) v.remove();
   });
   document.body.appendChild(v);
   show(i);
