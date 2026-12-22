@@ -208,13 +208,58 @@ async function start() {
   render();
 }
 
+// ---------------------------------------------------------------- automatic updates
+// The version of this copy of the app. When a new version is published, change it here,
+// in version.json and in every ?v= in index.html, all to the same value.
+const APP_VERSION = '2026-12-22.2';
+const UPDATE_KEY = 'jdms_update_try';
+let updateTimer = null;
+let updateNoted = false;
+function updateBusy() {
+  const a = document.activeElement;
+  const typing = a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|file)$/i.test(a.type))) && a.value;
+  return modalStack.length > 0 || apiInFlight > 0 || !!typing;
+}
+async function checkForUpdate() {
+  let latest = '';
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return;
+    latest = String((await r.json()).version || '');
+  } catch (_) { return; } // offline or no version file: try again later
+  if (!latest || latest === APP_VERSION) { try { sessionStorage.removeItem(UPDATE_KEY); } catch (_) { /* ignore */ } return; }
+  let tried = null;
+  try { tried = sessionStorage.getItem(UPDATE_KEY); } catch (_) { /* ignore */ }
+  if (tried === latest) { // a reload did not bring the new version; never loop
+    if (!updateNoted) {
+      const t = document.createElement('div');
+      t.className = 'toast';
+      t.textContent = 'A new version of this app is ready. Close this tab and open the link again to get it.';
+      $('#toasts').appendChild(t);
+      setTimeout(() => t.remove(), 15000);
+    }
+    updateNoted = true;
+    return;
+  }
+  reloadWhenIdle(latest);
+}
+function reloadWhenIdle(latest) {
+  clearTimeout(updateTimer);
+  if (updateBusy()) { updateTimer = setTimeout(() => reloadWhenIdle(latest), 5000); return; } // wait for forms, uploads and saves
+  try { sessionStorage.setItem(UPDATE_KEY, latest); } catch (_) { /* ignore */ }
+  location.reload();
+}
+
 (function boot() {
   if (!CFG.apiUrl) return setupPage();
   Session.load();
   onSignedOut = (msg) => { S.me = null; while (modalStack.length) modalStack[modalStack.length - 1].close(); loginPage(msg); };
   start();
+  checkForUpdate();
+  setInterval(() => { if (document.visibilityState === 'visible') checkForUpdate(); }, 10 * 60 * 1000);
   // keep numbers fresh when staff come back to the tab
   document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'visible') checkForUpdate();
     if (document.visibilityState === 'visible' && S.me && S.loadedAt && Date.now() - S.loadedAt > 120000 && !modalStack.length) {
       try { await loadCore(); render(); } catch (e) { if (e.code !== 'auth') toast(errMsg(e), 'err'); }
     }
