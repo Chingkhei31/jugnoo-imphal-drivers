@@ -128,7 +128,7 @@ function filterDrivers(f, cat) {
       const dt = f.dfield === 'ver' ? d.verification_date : f.dfield === 'upd' ? dateOfTs(d.updated_at) : f.dfield === 'add' ? dateOfTs(d.created_at) : d.registration_date;
       if (!inRange(dt, f.from, f.to)) return false;
     }
-    return searchHit(f.q, d.full_name, d.driver_uid, d.mobile, d.vehicle_reg_no);
+    return searchHit(f.q, d.full_name, d.driver_uid, d.mobile, d.vehicle_reg_no, d.vehicle_make, d.vehicle_model);
   });
 }
 function pageDrivers(cat) {
@@ -141,7 +141,7 @@ function pageDrivers(cat) {
     <div class="actions">${exportButtons('export-drivers')}<button class="btn primary" data-act="new-driver">${ICON.plus} Add driver</button></div></div>
   <div class="chips"><a class="chip ${!cat ? 'on' : ''}" href="#/drivers">All <span class="n">${num(S.drivers.length)}</span></a>${CAT_ORDER.map((k) => `<a class="chip ${cat === k ? 'on' : ''}" href="#/drivers/${CAT_SLUG[k]}">${esc(CAT[k])} <span class="n">${num(counts[k])}</span></a>`).join('')}</div>
   <div class="filters">
-    <input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search name, Driver ID, mobile, vehicle no." aria-label="Search drivers">
+    <input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search name, Driver ID, mobile, vehicle no., make or model" aria-label="Search drivers">
     ${optSel('status', f.status, [['active', 'Active'], ['inactive', 'Inactive'], ['none', 'Status not recorded']], 'Any status')}
     ${optSel('wa', f.wa, [['added', 'In WhatsApp group'], ['not', 'Not in WhatsApp group'], ['none', 'WhatsApp not recorded']], 'WhatsApp: any')}
     ${optSel('ver', f.ver, [['verified', 'Verified'], ['open', 'Pending / not recorded'], ['pending', 'Pending'], ['rejected', 'Rejected'], ['none', 'Not recorded']], 'Verification: any')}
@@ -152,23 +152,30 @@ function pageDrivers(cat) {
   </div>
   <div id="drv-table">${driversTable(cat)}</div>`;
 }
+const makeModel = (d) => [d.vehicle_make, d.vehicle_model].filter(Boolean).join(' ');
 function driversTable(cat) {
   const f = F('drivers');
   const rows = filterDrivers(f, cat);
   const cols = [
-    { label: 'S.No', get: (d) => `<span class="mono muted">${d.serial_no}</span>`, sort: (d) => d.serial_no },
-    { label: 'Driver', cls: 'name', get: (d) => `<b>${esc(d.full_name)}</b><small>${esc(d.mobile || 'No mobile')}</small>`, sort: (d) => norm(d.full_name) },
+    { label: 'Driver photo', cls: 'ph-cell', get: (d) => photoBox(d, 'driver'), sort: (d) => (d.photo_file_id ? 0 : 1) },
+    { label: 'Vehicle photo', cls: 'ph-cell', get: (d) => photoBox(d, 'vehicle'), sort: (d) => (d.vehicle_photo_file_id ? 0 : 1) },
     { label: 'Driver ID', get: (d) => `<span class="mono">${esc(d.driver_uid || '—')}</span>`, sort: (d) => d.driver_uid },
-    ...(cat ? [] : [{ label: 'Category', get: (d) => catPill(d.category), sort: (d) => d.category }]),
-    { label: 'Status', get: (d) => statusPill(d.status), sort: (d) => d.status },
-    { label: 'WhatsApp', get: (d) => waPill(d.whatsapp_status), sort: (d) => d.whatsapp_status },
+    { label: 'Driver name', cls: 'name', get: (d) => `<b>${esc(d.full_name)}</b>${driverBanBadge(d) ? `<span class="nb">${driverBanBadge(d)}</span>` : ''}`, sort: (d) => norm(d.full_name) },
+    { label: 'Mobile number', get: (d) => `<span class="mono">${esc(d.mobile || '—')}</span>`, sort: (d) => d.mobile_digits },
+    { label: 'Service category', get: (d) => catPill(d.category), sort: (d) => d.category },
+    { label: 'Vehicle make & model', get: (d) => makeModel(d) ? esc(makeModel(d)) + (d.vehicle_colour || d.vehicle_year ? `<small class="muted" style="display:block">${esc([d.vehicle_colour, d.vehicle_year].filter(Boolean).join(' · '))}</small>` : '') : '<span class="muted">—</span>', sort: (d) => norm(makeModel(d)) },
+    { label: 'Registration number', get: (d) => d.vehicle_reg_no ? `<span class="mono">${esc(d.vehicle_reg_no)}</span>` : '<span class="muted">—</span>', sort: (d) => d.vehicle_reg_no },
+    { label: 'Active / Inactive', get: (d) => statusPill(d.status), sort: (d) => d.status },
+    { label: 'WhatsApp group', get: (d) => waPill(d.whatsapp_status), sort: (d) => d.whatsapp_status },
     { label: 'Verification', get: (d) => `${verPill(d.verification_status)}${d.verified_by_name ? `<small class="muted" style="display:block">${esc(d.verified_by_name)}${d.verification_date ? ' · ' + esc(fmtDate(d.verification_date)) : ''}</small>` : ''}`, sort: (d) => d.verification_status },
-    { label: 'Ban', get: (d) => driverBanBadge(d) || (d.ban_count ? `<span class="small muted">${plural(d.ban_count, 'past ban')}</span>` : ''), sort: (d) => d.ban_state || (d.ban_count ? 'z' : '') },
-    { label: 'Reg. date', get: (d) => esc(fmtDate(d.registration_date)), sort: (d) => d.registration_date },
-    { label: 'Last updated', get: (d) => `<span class="small">${esc(fmtDate(dateOfTs(d.updated_at)))}</span>`, sort: (d) => d.updated_at }
+    { label: 'Actions', nosort: true, get: (d) => `<span class="actions nowrap"><button type="button" class="btn sm" data-act="go" data-href="#/driver/${d.id}">View</button><button type="button" class="btn sm" data-act="edit-driver-row" data-id="${d.id}">Edit</button></span>` }
   ];
+  setTimeout(() => thumbsOnScreen($('#drv-table') || document), 0); // previews of the rows on this page
   return tableHTML('drivers' + (cat || ''), cols, rows, { rowAttrs: (d) => `class="click" data-act="go" data-href="#/driver/${d.id}"`, empty: 'No drivers match these filters.' });
 }
+ACT['edit-driver-row'] = (el) => { const d = S.byId.get(el.dataset.id); if (d) driverForm(d); };
+ACT['photo-open'] = (el) => openDriverPhotos(el.dataset.id, el.dataset.slot, el.dataset.file);
+ACT['photo-add'] = (el) => { const d = S.byId.get(el.dataset.id); if (d) photoUploadForm(d, el.dataset.slot); };
 ACT['new-driver'] = () => driverForm({}, S.route.cat ? { category: S.route.cat } : {});
 ACT['export-drivers'] = (el) => exportRows((S.route.cat ? CAT[S.route.cat] + ' drivers' : 'All drivers'), DRIVER_EXPORT, sortRows(filterDrivers(F('drivers'), S.route.cat), [], {}), el.dataset.fmt);
 
@@ -185,7 +192,7 @@ function pageProfile(id) {
     : d.ban_state === 'pending_verification' ? `<div class="banner amber"><b>A ban is waiting for verification.</b><span style="flex:1"></span><button class="btn sm" data-act="ban" data-id="${bans.find((b) => b.effective_status === 'pending_verification').id}">Open ban</button></div>` : '';
   S.profileId = id;
   return `<div class="ph" style="align-items:flex-start"><div class="pro-head">
-      <div class="avatar">${esc(initials(d.full_name))}</div>
+      ${d.photo_file_id ? photoBox(d, 'driver', 'avatar') : `<div class="avatar">${esc(initials(d.full_name))}</div>`}
       <div class="t1"><h1>${esc(d.full_name)}</h1><p class="mono">${esc(d.driver_uid ? 'Driver ID ' + d.driver_uid : 'No Driver ID')} · ${esc(d.mobile || 'No mobile')} · S.No ${d.serial_no}</p>
       <div class="badges">${catPill(d.category)}${statusPill(d.status)}${waPill(d.whatsapp_status)}${verPill(d.verification_status)}${driverBanBadge(d)}</div></div></div>
     <div class="actions"><button class="btn" data-act="edit-driver">${ICON.edit} Edit</button>
@@ -194,11 +201,20 @@ function pageProfile(id) {
       <button class="btn danger" data-act="new-ban">${ICON.ban} Record ban</button>
       ${isAdmin() ? '<button class="btn ghost" data-act="del-driver" title="Delete driver">Delete</button>' : ''}</div></div>
   ${banner}
-  <div class="grid g2">
+  <div class="card photos-card"><div class="card-h"><h2>Photos</h2><span class="small muted">Stored in Google Drive · only signed-in staff can see them</span></div>
+    <div class="card-b photo-row">
+      <div class="photo-slot"><div class="lbl">Driver photo</div>${photoBox(d, 'driver', 'lg')}
+        <button type="button" class="btn sm" data-act="photo-add" data-id="${d.id}" data-slot="driver">${d.photo_file_id ? 'Replace photo' : ICON.plus + ' Add photo'}</button></div>
+      <div class="photo-slot"><div class="lbl">Main vehicle photo</div>${photoBox(d, 'vehicle', 'lg')}
+        <button type="button" class="btn sm" data-act="photo-add" data-id="${d.id}" data-slot="vehicle">${ICON.plus} Add vehicle photo</button></div>
+      <div class="photo-more"><div class="lbl">Other vehicle photos</div><div id="pro-vphotos" class="small muted">${d.vehicle_photo_file_id ? 'Loading…' : 'None yet.'}</div></div>
+    </div></div>
+  <div class="grid g2" style="margin-top:14px">
     <div class="card"><div class="card-h"><h2>Registration</h2></div><div class="card-b">${kv([
       ['Driver name', esc(d.full_name)], ['Driver ID / UID', esc(d.driver_uid)], ['Mobile number', esc(d.mobile)], ['Vehicle category', esc(CAT[d.category])],
       ['Registration date', esc(fmtDate(d.registration_date))], ['Active / Inactive', statusPill(d.status)], ['HQ suspension status', esc(d.hq_suspension_status)],
-      ['Vehicle registration no.', esc(d.vehicle_reg_no)], ['Vehicle ownership', esc(d.vehicle_ownership)],
+      ['Vehicle make & model', esc(makeModel(d))], ['Vehicle registration no.', esc(d.vehicle_reg_no)],
+      ['Vehicle colour', esc(d.vehicle_colour)], ['Model year', esc(d.vehicle_year)], ['Vehicle ownership', esc(d.vehicle_ownership)],
       ['Added', `${esc(fmtDateTime(d.created_at))}${d.created_by_name ? ' by ' + esc(d.created_by_name) : d.source === 'import' ? ' · imported from ' + esc(d.source_sheet) + ' row ' + d.source_row : ''}`],
       ['Last updated', `${esc(fmtDateTime(d.updated_at))}${d.updated_by_name ? ' by ' + esc(d.updated_by_name) : ''}`]])}</div></div>
     <div class="card"><div class="card-h"><h2>Verification & WhatsApp</h2></div><div class="card-b">${kv([
@@ -246,6 +262,7 @@ function banCard(b, unb) {
 }
 async function afterProfile() {
   const id = S.profileId;
+  thumbsOnScreen();
   let ex;
   try { ex = await api('driverExtras', { driver_id: id }); } catch (e) {
     const box = $('#pro-activity'); if (box) box.innerHTML = `<div class="err">${esc(errMsg(e))}</div>`;
@@ -256,6 +273,13 @@ async function afterProfile() {
   const box = $('#pro-activity');
   if (box) box.innerHTML = activityList(ex.activity);
   drawDocs($('#pro-docs'), { kind: 'driver_document', driver_id: id }, ex.files.filter((f) => f.kind !== 'ban_evidence'));
+  const dd = S.byId.get(id), vbox = $('#pro-vphotos');
+  if (dd && vbox) {
+    const more = ex.files.filter((f) => f.doc_type === PHOTO_SLOT.vehicle && f.kind === 'driver_document' && f.id !== dd.vehicle_photo_file_id);
+    vbox.className = more.length ? 'mini-photos' : 'small muted';
+    vbox.innerHTML = more.length ? more.map((f) => photoBox(Object.assign({}, dd, { vehicle_photo_file_id: f.id }), 'vehicle', 'sm')).join('') : 'None yet.';
+    thumbsOnScreen(vbox);
+  }
   const evAll = ex.files.filter((f) => f.kind === 'ban_evidence');
   if (!evAll.length) return;
   let urls = {};
