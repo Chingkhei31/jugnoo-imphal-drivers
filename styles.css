@@ -102,7 +102,7 @@ h1{font-size:22px;font-weight:700}h2{font-size:17px;font-weight:650}h3{font-size
 .chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
 .chip .n{font-size:12px;opacity:.75}
 .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:14px;overflow-x:auto}
-.tabs button{border:0;background:none;padding:10px 14px;font-weight:600;font-size:14px;color:var(--muted);border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap}
+.tabs button{border:0;background:none;padding:10px 14px;font-weight:600;font-size:14px;color:var(--muted);border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap;flex:none}
 .tabs button.on{color:var(--ink);border-bottom-color:var(--brand)}
 .tabs button .n{margin-left:6px;font-size:12px;background:var(--grey-bg);border-radius:999px;padding:1px 7px}
 .tabs button .n.alert{background:var(--red);color:#fff}
