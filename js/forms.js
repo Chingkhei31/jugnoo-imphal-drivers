@@ -82,15 +82,18 @@ function driverForm(d = {}, preset = {}) {
       if (same.length && !(await confirmBox(`This mobile number is already used by ${same.map((x) => `<b>${esc(x.full_name)}</b> (${esc(x.driver_uid || 'no ID')})`).join(', ')}. Save anyway?`, { ok: 'Save anyway' }))) return false;
     }
     const res = await api('saveDriver', { id: isNew ? null : d.id, row });
-    await loadCore(['drivers']);
+    await afterSave(['drivers']);
     toast(isNew ? 'Driver added.' : 'Changes saved.', 'ok');
     if (isNew) location.hash = '#/driver/' + res.id; else render();
   });
 }
 
+const quickBusy = new Set(); // one quick change per driver at a time (no double sends)
 async function quickDriverUpdate(d, patch, msg) {
-  try { await api('patchDriver', { id: d.id, patch }); } catch (e) { return toast(errMsg(e), 'err'); }
-  await loadCore(['drivers']);
+  if (!d || quickBusy.has(d.id)) return;
+  quickBusy.add(d.id);
+  try { await api('patchDriver', { id: d.id, patch }); } catch (e) { return toast(errMsg(e), 'err'); } finally { quickBusy.delete(d.id); }
+  await afterSave(['drivers']);
   toast(msg, 'ok');
   render();
 }
@@ -99,7 +102,7 @@ async function deleteDriver(d) {
   if (d.ban_count) return toast('This driver has ban records, so the driver cannot be deleted. Set them Inactive instead.', 'err');
   if (!(await confirmBox(`Delete <b>${esc(d.full_name)}</b> permanently? The full record is kept in the activity log, but the driver will disappear from all lists. Their documents are kept in Google Drive under "Removed files". Usually it is better to set the driver <b>Inactive</b>.`, { ok: 'Delete driver', danger: true }))) return;
   try { await api('deleteDriver', { id: d.id }); } catch (e) { return toast(errMsg(e), 'err'); }
-  await loadCore(['drivers', 'joining']);
+  await afterSave(['drivers', 'joining']);
   toast('Driver deleted.', 'ok');
   location.hash = '#/drivers';
 }
@@ -139,7 +142,7 @@ function joiningForm(j = {}, preset = {}) {
       if (reg && !(await confirmBox(`This mobile number belongs to registered driver <b>${esc(reg.full_name)}</b> (${esc(reg.driver_uid || 'no ID')}, ${esc(CAT[reg.category])}). Save the visit anyway?`, { ok: 'Save anyway' }))) return false;
     }
     await api('saveJoining', { id: isNew ? null : j.id, row });
-    await loadCore(['joining']);
+    await afterSave(['joining']);
     toast(isNew ? 'Visit recorded.' : 'Changes saved.', 'ok');
     render();
   });
@@ -159,7 +162,7 @@ function convertForm(j) {
       joining_id: j.id, driver_uid: fd.driver_uid.trim(), category: fd.category,
       registration_date: fd.registration_date || null, status: fd.status
     });
-    await loadCore(['drivers', 'joining']);
+    await afterSave(['drivers', 'joining']);
     toast(`${j.full_name} is now a registered driver.`, 'ok');
     location.hash = '#/driver/' + data.id;
   });
@@ -180,22 +183,21 @@ function joiningDetail(j) {
     ${match ? `<div class="banner amber">This mobile number matches registered driver <a href="#/driver/${match.id}" data-close><b>${esc(match.full_name)}</b></a>. It may be the same person.</div>` : ''}
     <dl class="kv">${kv.map(([k, v]) => `<div><dt>${k}</dt><dd class="v" style="margin:0">${v}</dd></div>`).join('')}</dl>
     ${j.remarks ? `<div style="margin-top:14px"><div class="small muted">Remarks / follow-up notes</div><div style="white-space:pre-wrap">${esc(j.remarks)}</div></div>` : ''}
-    <div class="sec-title"><h3>Documents</h3></div><div id="jdocs"></div>
-    ${j.original_data ? rawDetails(j.original_data) : ''}`;
+    <div class="sec-title"><h3>Documents</h3></div><div id="jdocs"></div><div id="jraw"></div>`;
   const canConvert = !j.converted_driver_id && j.joining_status !== 'rejected';
   const m = openModal({
     title: j.full_name, wide: true, body,
     footer: `${isAdmin() ? '<button class="btn danger" data-del>Delete</button>' : ''}<span style="flex:1"></span>
       <button class="btn" data-edit>${ICON.edit} Edit</button>${canConvert ? '<button class="btn ok" data-conv>Register as driver</button>' : ''}`
   });
-  mountDocs(m.el.querySelector('#jdocs'), { kind: 'joining_document', joining_id: j.id }, { compact: true });
+  mountDocs(m.el.querySelector('#jdocs'), { kind: 'joining_document', joining_id: j.id }, { compact: true, raw: m.el.querySelector('#jraw') });
   m.el.querySelector('[data-edit]').onclick = () => { m.close(); joiningForm(j); };
   const c = m.el.querySelector('[data-conv]'); if (c) c.onclick = () => { m.close(); convertForm(j); };
   const del = m.el.querySelector('[data-del]');
   if (del) del.onclick = async () => {
     if (!(await confirmBox(`Delete the joining record of <b>${esc(j.full_name)}</b>? It is kept in the activity log.`, { danger: true, ok: 'Delete' }))) return;
     try { await api('deleteJoining', { id: j.id }); } catch (e) { return toast(errMsg(e), 'err'); }
-    m.close(); await loadCore(['joining']); toast('Joining record deleted.', 'ok'); render();
+    m.close(); await afterSave(['joining']); toast('Joining record deleted.', 'ok'); render();
   };
 }
 
@@ -296,28 +298,41 @@ function banForm(driver) {
   });
 }
 
-// Saves each file into the ban's folder in Google Drive; btn (optional) shows progress
+// Saves the files into the ban's folder in Google Drive, three at a time; btn (optional) shows progress
 async function uploadEvidence(banId, files, note, btn) {
-  const failed = [];
-  for (let i = 0; i < files.length; i++) {
-    const f = files[i];
+  const failed = [], prog = files.map(() => 0);
+  let done = 0;
+  const show = () => { if (btn) btn.textContent = `Uploading evidence · ${done} of ${files.length} done · ${Math.round(prog.reduce((a, b) => a + b, 0) / files.length * 100)}%`; };
+  show();
+  await runPool(files, 3, async (f, i) => {
     try {
-      await uploadToDrive({ kind: 'ban_evidence', ban_id: banId }, f.file, f.type, note, (p) => {
-        if (btn) btn.textContent = `Uploading ${i + 1} of ${files.length} · ${Math.round(p * 100)}%`;
-      });
+      await uploadToDrive({ kind: 'ban_evidence', ban_id: banId }, f.file, f.type, note, (p) => { prog[i] = p; show(); });
+      done++;
     } catch (e) { console.error(e); failed.push(f.file.name + ': ' + errMsg(e)); }
-  }
+    prog[i] = 1; show();
+  });
   return failed;
 }
+
+// A ban's evidence and previews, kept while the number of files stays the same
+const banEvCache = new Map();
+async function loadBanEvidence(b) {
+  const c = banEvCache.get(b.id);
+  if (c && c.n === b.evidence_count) return c.files;
+  const r = await api('banEvidence', { ban_id: b.id });
+  r.files.forEach((f) => { if (r.thumbs[f.id] || !thumbCache.has(f.id)) thumbCache.set(f.id, r.thumbs[f.id] || null); });
+  banEvCache.set(b.id, { n: b.evidence_count, files: r.files });
+  return r.files;
+}
+const evUrls = (list) => Object.fromEntries(list.map((f) => [f.file_path || f.id, thumbCache.get(f.id) || null]));
 
 async function banDetail(banId) {
   const b = S.bans.find((x) => x.id === banId);
   if (!b) return toast('Ban not found.', 'err');
   const unb = S.unbans.filter((u) => u.ban_id === banId);
-  let ev;
-  try { ev = await api('banFiles', { ban_ids: [banId] }); } catch (e) { return toast(errMsg(e), 'err'); }
-  let urls = {};
-  try { urls = ev.length ? await thumbUrls(ev) : {}; } catch (e) { toast('Could not load evidence previews: ' + errMsg(e), 'err'); }
+  // the window opens at once; the evidence fills in when it arrives
+  let ev = [], urls = {};
+  const noEv = `<div class="note">${b.no_evidence_note ? '<b>No evidence available.</b> ' + esc(b.no_evidence_note) : 'No evidence uploaded.'}</div>`;
   const eff = b.effective_status;
   const selfBan = b.banned_by === S.me.staff_id && S.settings?.require_independent_ban_verifier;
   const kv = [
@@ -337,8 +352,8 @@ async function banDetail(banId) {
     ${b.details ? `<div style="margin-top:10px"><div class="small muted">Detailed explanation</div><div style="white-space:pre-wrap">${esc(b.details)}</div></div>` : ''}
     ${b.verification_note ? `<div style="margin-top:10px"><div class="small muted">Verifier's note</div><div>${esc(b.verification_note)}</div></div>` : ''}
     ${b.closed_at ? `<div style="margin-top:10px" class="note"><b>${b.status === 'unbanned' ? 'Unbanned' : 'Cancelled'}</b> by ${esc(b.closed_by_name)} on ${esc(fmtDateTime(b.closed_at))}: ${esc(b.close_reason)}</div>` : ''}
-    <div class="sec-title"><h3>Evidence (${ev.length})</h3><button class="btn sm" data-addev>${ICON.plus} Add evidence</button></div>
-    ${ev.length ? evidenceGrid(ev, urls) : `<div class="note">${b.no_evidence_note ? '<b>No evidence available.</b> ' + esc(b.no_evidence_note) : 'No evidence uploaded.'}</div>`}
+    <div class="sec-title"><h3>Evidence (${b.evidence_count || 0})</h3><button class="btn sm" data-addev>${ICON.plus} Add evidence</button></div>
+    <div id="ban-ev">${b.evidence_count ? `<div class="ev-loading"><span class="spin sm"></span> Loading ${plural(b.evidence_count, 'file')}…</div>` : noEv}</div>
     ${unb.length ? `<div class="sec-title"><h3>Unban history</h3></div>${unb.map((u) => `<div class="note" style="margin-bottom:6px">${pill(u.approval_status === 'approved' ? 'Approved' : u.approval_status === 'pending' ? 'Waiting for approval' : 'Rejected', u.approval_status === 'approved' ? 'green' : u.approval_status === 'pending' ? 'amber' : 'red')}
       Unban date ${esc(fmtDate(u.unban_date))} · recorded by ${esc(u.requested_by_name)}${u.approved_by_name ? ' · decided by ' + esc(u.approved_by_name) : ''}<br>${esc(u.reason)}${u.decision_note ? '<br><i>' + esc(u.decision_note) + '</i>' : ''}</div>`).join('')}` : ''}
     ${eff === 'pending_verification' && isManager() ? `<div class="sec-title"><h3>Verify this ban</h3></div>
@@ -353,15 +368,23 @@ async function banDetail(banId) {
   if (pendingUnban && isManager()) btns.push('<button class="btn primary" data-decide>Decide unban request</button>');
   const m = openModal({ title: `Ban #${b.ban_no} – ${b.driver_name}`, wide: true, body, footer: `<button class="btn" data-close>Close</button>${btns.join('')}` });
   m.el.addEventListener('click', (e) => { const t = e.target.closest('[data-act="view-ev"]'); if (t) openViewer(ev, +t.dataset.i, urls); });
-  const on = (sel, fn) => { const el = m.el.querySelector(sel); if (el) el.onclick = fn; };
-  const decide = async (approve) => {
+  if (b.evidence_count) {
+    loadBanEvidence(b).then((list) => {
+      ev = list; urls = evUrls(list);
+      const box = m.el.querySelector('#ban-ev');
+      if (box) box.innerHTML = ev.length ? evidenceGrid(ev, urls) : noEv;
+    }).catch((e) => { const box = m.el.querySelector('#ban-ev'); if (box) box.innerHTML = `<div class="err">Could not load the evidence: ${esc(errMsg(e))} <button class="btn sm" data-evretry>Try again</button></div>`; });
+  }
+  m.el.addEventListener('click', (e) => { if (e.target.closest('[data-evretry]')) { m.close(); banDetail(b.id); } });
+  const on = (sel, fn) => { const el = m.el.querySelector(sel); if (el) el.onclick = () => fn(el); };
+  const decide = (approve, btn) => withBusy(btn, approve ? 'Verifying…' : 'Rejecting…', async () => {
     const note = (m.el.querySelector('#vnote') || {}).value || '';
     if (!approve && !note.trim()) return toast('Write why the ban is rejected.', 'err');
     try { await api('verifyBan', { ban_id: b.id, approve, note: note.trim() || null }); } catch (e) { return toast(errMsg(e), 'err'); }
     await reloadBans(); m.close(); toast(approve ? 'Ban verified.' : 'Ban rejected.', 'ok'); render();
-  };
-  on('[data-ok]', () => decide(true));
-  on('[data-rej]', () => decide(false));
+  });
+  on('[data-ok]', (el) => decide(true, el));
+  on('[data-rej]', (el) => decide(false, el));
   on('[data-unban]', () => { m.close(); unbanForm(b); });
   on('[data-decide]', () => { m.close(); unbanDecision(pendingUnban); });
   on('[data-addev]', () => { m.close(); addEvidenceForm(b); });
@@ -437,14 +460,15 @@ function unbanDecision(u) {
     footer: `<button class="btn" data-close>Close</button>${self ? '' : '<button class="btn" data-no>Reject</button><button class="btn ok" data-submit>Approve unban</button>'}`
   });
   if (self) return;
-  const go = async (approve) => {
+  const go = (approve, btn) => withBusy(btn, approve ? 'Approving…' : 'Rejecting…', async () => {
     const note = m.el.querySelector('textarea[name=note]').value.trim();
     if (!approve && !note) return toast('Write why the unban is rejected.', 'err');
     try { await api('decideUnban', { unban_id: u.id, approve, note: note || null }); } catch (e) { return toast(errMsg(e), 'err'); }
     await reloadBans(); m.close(); toast(approve ? 'Unban approved.' : 'Unban rejected.', 'ok'); render();
-  };
-  m.el.querySelector('[data-submit]').onclick = () => go(true);
-  m.el.querySelector('[data-no]').onclick = () => go(false);
+  });
+  const yes = m.el.querySelector('[data-submit]'), no = m.el.querySelector('[data-no]');
+  yes.onclick = () => go(true, yes);
+  no.onclick = () => go(false, no);
 }
 
 // ---------------------------------------------------------------- staff
@@ -468,7 +492,7 @@ function staffForm(s = {}) {
     if (!linked) row.email = (fd.email || '').trim().toLowerCase() || null;
     if (!isNew) row.is_active = !!fd.is_active;
     await api('saveStaff', { id: isNew ? null : s.id, row });
-    await loadCore(['staff']);
+    await afterSave(['staff']);
     toast('Saved.', 'ok'); render();
   });
 }
