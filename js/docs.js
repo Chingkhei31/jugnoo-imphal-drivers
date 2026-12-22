@@ -35,6 +35,8 @@ function drawDocs(el, target, list, opts = {}) {
 
 function uploadDocsForm(target, done) {
   const files = []; // { file, type }
+  // driver and vehicle photos belong to a driver, not to an office visit
+  const types = target.kind === 'joining_document' ? DOC_TYPES.filter((t) => !Object.values(PHOTO_SLOT).includes(t)) : DOC_TYPES;
   const m = openModal({
     title: 'Upload documents', wide: true,
     body: `<form class="form" novalidate>
@@ -50,7 +52,7 @@ function uploadDocsForm(target, done) {
   const draw = () => {
     list.innerHTML = files.map((f, i) => `<div class="file-row"><div class="th">${f.url ? `<img src="${f.url}" alt="">` : esc(extOf(f.file.name))}</div>
       <div><b class="small" style="word-break:break-all">${esc(f.file.name)}</b><div class="small muted">${fileSize(f.file.size)}</div></div>
-      <select data-i="${i}" aria-label="Document type"><option value="">Choose document type</option>${DOC_TYPES.map((t) => `<option ${t === f.type ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+      <select data-i="${i}" aria-label="Document type"><option value="">Choose document type</option>${types.map((t) => `<option ${t === f.type ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
       <button type="button" class="x" data-rm="${i}" aria-label="Remove">×</button></div>`).join('');
   };
   const add = (fl) => {
@@ -97,5 +99,105 @@ function removeDocForm(f, done) {
     await api('removeFile', { file_id: f.id, reason: fd.reason });
     toast('Document removed.', 'ok');
     await done();
+  });
+}
+
+// ---------------------------------------------------------------- driver and vehicle photos
+// After a photo change: fresh driver list (main photos), then the page again
+async function photosChanged() {
+  await loadCore(['drivers']);
+  if (S.page) render();
+}
+
+// Upload a driver photo (replaces the main one) or vehicle photos (one can become the main one)
+function photoUploadForm(d, slot) {
+  const isDriver = slot === 'driver';
+  const files = [];
+  const hasMain = !!(isDriver ? d.photo_file_id : d.vehicle_photo_file_id);
+  const m = openModal({
+    title: (isDriver ? (hasMain ? 'Replace driver photo' : 'Add driver photo') : 'Add vehicle photo') + ' – ' + d.full_name,
+    body: `<form class="form" novalidate>
+      <div class="f full"><label class="drop" id="pdrop"><input type="file" id="pinp" accept="image/*" ${isDriver ? '' : 'multiple'} hidden>
+        <b>${isDriver ? 'Tap to take or choose the driver\'s photo' : 'Tap to take or choose vehicle photos'}</b><br><span class="small">JPG, PNG, WEBP or HEIC · saved in Google Drive</span></label>
+        <div class="files" id="plist"></div></div>
+      ${isDriver ? '' : `<label class="switch full"><input type="checkbox" name="make_primary" ${hasMain ? '' : 'checked'}><span><b>Show this as the main vehicle photo</b><br><span class="small muted">The main photo is the one shown in the driver list. If you choose several photos, the first one becomes the main photo.</span></span></label>`}
+      <div class="full note">${isDriver ? `Saved in the driver's <b>Driver Profile Photo</b> folder in Google Drive.${hasMain ? ' The earlier photo is kept in the upload history.' : ''}` : 'Saved in the driver\'s <b>Vehicle Photo</b> folder in Google Drive. Earlier vehicle photos stay.'} Only signed-in staff can see it.</div>
+    </form>`,
+    footer: `<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>${isDriver && hasMain ? 'Replace photo' : 'Upload'}</button>`
+  });
+  const list = m.el.querySelector('#plist');
+  const draw = () => {
+    list.innerHTML = files.map((f, i) => `<div class="file-row"><div class="th">${f.url ? `<img src="${f.url}" alt="">` : esc(extOf(f.file.name))}</div>
+      <div><b class="small" style="word-break:break-all">${esc(f.file.name)}</b><div class="small muted">${fileSize(f.file.size)}</div></div>
+      <span></span><button type="button" class="x" data-rm="${i}" aria-label="Remove">×</button></div>`).join('');
+  };
+  const add = (fl) => {
+    for (const f of fl) {
+      if (!/^image\//.test(f.type || '') && !/\.(heic|heif)$/i.test(f.name)) { toast(`${f.name} is not a photo.`, 'err'); continue; }
+      if (f.size > 50 * 1024 * 1024) { toast(`${f.name} is larger than 50 MB.`, 'err'); continue; }
+      if (isDriver) files.length = 0;
+      files.push({ file: f, url: /^image\/(png|jpe?g|webp|gif)/.test(f.type) ? URL.createObjectURL(f) : null });
+    }
+    draw();
+  };
+  m.el.querySelector('#pinp').addEventListener('change', (e) => { add(e.target.files); e.target.value = ''; });
+  const drop = m.el.querySelector('#pdrop');
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); add(e.dataTransfer.files); });
+  list.addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { files.splice(+b.dataset.rm, 1); draw(); } });
+  const btn = m.el.querySelector('[data-submit]');
+  bindForm(m, async (fd) => {
+    if (!files.length) throw new Error(isDriver ? 'Choose a photo.' : 'Choose at least one photo.');
+    const total = files.length, failed = [];
+    let doneCount = 0, mainLeft = !isDriver && !!fd.make_primary;
+    for (const f of files.slice()) {
+      try {
+        await uploadToDrive({ kind: 'driver_document', driver_id: d.id }, f.file, PHOTO_SLOT[slot], null,
+          (p) => { btn.textContent = `Uploading ${doneCount + failed.length + 1} of ${total} · ${Math.round(p * 100)}%`; },
+          mainLeft ? { make_primary: true } : {});
+        mainLeft = false;
+        files.splice(files.indexOf(f), 1);
+        doneCount++;
+      } catch (e) { console.error(e); failed.push(f.file.name + ': ' + errMsg(e)); }
+    }
+    draw();
+    if (doneCount) {
+      toast(isDriver ? 'Driver photo saved in Google Drive.' : `${plural(doneCount, 'vehicle photo')} saved in Google Drive.`, 'ok');
+      await photosChanged();
+    }
+    if (failed.length) throw new Error('Not uploaded: ' + failed.join('; ') + '. Press Upload to try again.');
+  });
+}
+
+// Larger view of a driver's photos, with replace / add / make-main buttons
+async function openDriverPhotos(driverId, slot, fileId) {
+  const d = S.byId.get(driverId);
+  if (!d) return;
+  const wait = document.createElement('div');
+  wait.className = 'viewer';
+  wait.innerHTML = '<div class="viewer-body"><div style="color:#fff;text-align:center"><div class="spin"></div><div class="small">Opening photos…</div></div></div>';
+  document.body.appendChild(wait);
+  let res;
+  try { res = await api('driverPhotos', { driver_id: driverId }); } catch (e) { wait.remove(); return toast(errMsg(e), 'err'); }
+  wait.remove();
+  const list = res.photos.filter((f) => f.doc_type === PHOTO_SLOT[slot]).sort((a, b) => (b.is_main - a.is_main));
+  if (!list.length) return photoUploadForm(d, slot);
+  const urls = {};
+  list.forEach((f) => { if (photoThumbs.get(f.id)) urls[f.id] = photoThumbs.get(f.id); });
+  const start = Math.max(0, list.findIndex((f) => f.id === fileId));
+  openViewer(list, start, urls, (f) => removeDocForm(f, photosChanged), {
+    extras: [
+      { label: slot === 'driver' ? 'Replace photo' : 'Add vehicle photo', run: (f, close) => { close(); photoUploadForm(S.byId.get(driverId) || d, slot); } },
+      {
+        label: 'Make main photo', show: (f) => !f.is_main,
+        run: async (f, close) => {
+          try { await api('setMainPhoto', { file_id: f.id }); } catch (e) { return toast(errMsg(e), 'err'); }
+          close();
+          toast(slot === 'driver' ? 'Main driver photo changed.' : 'Main vehicle photo changed.', 'ok');
+          await photosChanged();
+        }
+      }
+    ]
   });
 }
