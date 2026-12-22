@@ -324,12 +324,14 @@ async function banDetail(banId) {
     ['Driver', `<a href="#/driver/${b.driver_id}" data-close>${esc(b.driver_name)}</a>`], ['Driver ID', esc(b.driver_uid || '—')],
     ['Mobile', esc(b.driver_mobile || '—')], ['Category', esc(CAT[b.driver_category])],
     ['Ban date', esc(fmtDate(b.ban_date))], ['Duration', esc(b.duration_label)],
-    ['Ban expiry date', b.expiry_date ? esc(fmtDate(b.expiry_date)) : 'Permanent'], ['Reason', esc(b.reason_category)],
+    ['Last day of ban', b.last_day ? esc(fmtDate(b.last_day)) : 'Permanent'], ['Reason', esc(b.reason_category)],
     ['Banned by', esc(b.banned_by_name)], ['Recorded at', esc(fmtDateTime(b.created_at))],
     ['Verification', b.verified_at ? `${b.status === 'rejected' && !b.closed_at ? 'Rejected' : 'Verified'} by ${esc(b.verified_by_name)} · ${esc(fmtDateTime(b.verified_at))}` : 'Not verified yet'],
-    ['Current ban status', banPill(eff)]
+    ['Current ban status', banPill(eff) + (b.unban_due ? ' ' + pill('Unban due', 'amber') : '')],
+    ['Unban reminder', !b.last_day ? 'None (permanent ban)' : b.end_alert_sent_at ? `E-mailed to staff · ${esc(fmtDateTime(b.end_alert_sent_at))}` : b.status === 'verified' ? `E-mail to staff on ${esc(fmtDate(b.last_day))}` : '—']
   ];
   const body = `
+    ${b.unban_due && !unb.some((u) => u.approval_status === 'pending') ? `<div class="banner amber" style="margin-top:0"><b>This ban has reached its last day (${esc(fmtDate(b.last_day))}).</b> Any staff member can unban the driver now.</div>` : ''}
     <dl class="kv">${kv.map(([k, v]) => `<div><dt>${k}</dt><dd class="v" style="margin:0">${v}</dd></div>`).join('')}</dl>
     <div style="margin-top:14px"><div class="small muted">Short reason</div><div><b>${esc(b.reason)}</b></div></div>
     ${b.details ? `<div style="margin-top:10px"><div class="small muted">Detailed explanation</div><div style="white-space:pre-wrap">${esc(b.details)}</div></div>` : ''}
@@ -346,7 +348,7 @@ async function banDetail(banId) {
   if (eff === 'pending_verification' && isManager() && !selfBan) btns.push('<button class="btn" data-rej>Reject ban</button><button class="btn ok" data-ok>Confirm / approve ban</button>');
   if (['active', 'scheduled', 'expired'].includes(eff) && b.status === 'verified') {
     if (isManager()) btns.push('<button class="btn" data-cancel>Cancel ban (recorded by mistake)</button>');
-    if (!pendingUnban && (isManager() || S.settings?.staff_can_request_unban)) btns.push(`<button class="btn primary" data-unban>${isManager() ? 'Unban driver' : 'Request unban'}</button>`);
+    if (!pendingUnban && unbanAllowed(b)) btns.push(`<button class="btn primary" data-unban>${unbanDirect(b) ? 'Unban driver' : 'Request unban'}</button>`);
   }
   if (pendingUnban && isManager()) btns.push('<button class="btn primary" data-decide>Decide unban request</button>');
   const m = openModal({ title: `Ban #${b.ban_no} – ${b.driver_name}`, wide: true, body, footer: `<button class="btn" data-close>Close</button>${btns.join('')}` });
@@ -407,13 +409,13 @@ function addEvidenceForm(b) {
 
 // ---------------------------------------------------------------- unbans
 function unbanForm(b) {
-  const auto = isManager();
+  const auto = unbanDirect(b);
   const m = openModal({
     title: auto ? `Unban ${b.driver_name}` : `Request unban – ${b.driver_name}`,
     body: `<form class="form">
       <div class="full note">Ban #${b.ban_no} · ${esc(b.reason_category)} – ${esc(b.reason)} · banned on ${esc(fmtDate(b.ban_date))} by ${esc(b.banned_by_name)}.<br>The original ban record is kept permanently.</div>
       ${field('Unban date', `<input type="date" name="unban_date" required value="${todayIST()}">`, { req: true })}
-      ${field('Approval', auto ? '<div class="v" style="height:40px;display:flex;align-items:center">Approved by you</div>' : '<div class="v" style="height:40px;display:flex;align-items:center">Will wait for a Manager / Admin</div>')}
+      ${field('Approval', auto ? `<div class="v" style="height:40px;display:flex;align-items:center">${isManager() ? 'Approved by you' : 'Ban has reached its last day: no approval needed'}</div>` : '<div class="v" style="height:40px;display:flex;align-items:center">Will wait for a Manager / Admin</div>')}
       ${field('Unban reason / remarks', '<textarea name="reason" required placeholder="e.g. Paid fine, apologised to customer"></textarea>', { full: true, req: true })}
     </form>`,
     footer: `<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>${auto ? 'Unban driver' : 'Send request'}</button>`
