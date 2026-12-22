@@ -69,9 +69,20 @@ function driverForm(d = {}, preset = {}) {
     if (!row.verified_by && !isNew) row.verified_by = d.verification_status === row.verification_status ? d.verified_by : null;
     if (!isNew && row.verification_status !== d.verification_status && row.verification_date === d.verification_date) row.verification_date = null;
 
+    // a new driver who is already registered (same Driver ID or mobile): offer to add the category to that record instead
+    const offerExisting = async (x, why) => {
+      if (!isNew || !row.category || hasCat(x, row.category)) return false;
+      if (!(await confirmBox(`<b>${esc(x.full_name)}</b> (${esc(x.driver_uid || 'no ID')} · ${esc(catNames(x))}) already has this ${why}.<br><br>Add them to <b>${esc(CAT[row.category])}</b> instead? No second record is made: the same Driver ID, photos, documents and history are kept.`, { ok: 'Add existing driver', title: 'Driver already registered' }))) return false;
+      await api('assignCategory', { driver_id: x.id, category: row.category, note: 'Added from the new-driver form (already registered)' });
+      await afterSave(['drivers']);
+      toast(`${x.full_name} added to ${CAT[row.category]}.`, 'ok');
+      location.hash = '#/driver/' + x.id;
+      return true;
+    };
     if (row.driver_uid) {
       const clash = S.drivers.find((x) => x.id !== d.id && x.driver_uid && x.driver_uid.toLowerCase() === row.driver_uid.toLowerCase());
-      if (clash) throw new Error(`Driver ID ${row.driver_uid} already belongs to ${clash.full_name} (${CAT[clash.category]}).`);
+      if (clash && (await offerExisting(clash, 'Driver ID'))) return;
+      if (clash) throw new Error(`Driver ID ${row.driver_uid} already belongs to ${clash.full_name} (${catNames(clash)}).` + (isNew && hasCat(clash, row.category) ? ` They are already in ${CAT[row.category]}.` : ''));
     }
     const mk = mobileKey(row.mobile);
     if (row.mobile && mk.length !== 10) {
@@ -79,6 +90,7 @@ function driverForm(d = {}, preset = {}) {
     }
     if (mk.length === 10) {
       const same = S.drivers.filter((x) => x.id !== d.id && x.mobile_digits === mk);
+      if (same.length === 1 && (await offerExisting(same[0], 'mobile number'))) return;
       if (same.length && !(await confirmBox(`This mobile number is already used by ${same.map((x) => `<b>${esc(x.full_name)}</b> (${esc(x.driver_uid || 'no ID')})`).join(', ')}. Save anyway?`, { ok: 'Save anyway' }))) return false;
     }
     const res = await api('saveDriver', { id: isNew ? null : d.id, row });
@@ -508,5 +520,62 @@ function passwordForm() {
     if (fd.p1 !== fd.p2) throw new Error('The two passwords are different.');
     await api('changePassword', { password: fd.p1 });
     toast('Password changed. Other devices must sign in again.', 'ok');
+  });
+}
+
+// ---------------------------------------------------------------- service categories (one driver, several categories)
+const CAT_ACTION = { registered: ['Registered', 'green'], added: ['Added', 'blue'], removed: ['Removed', 'red'], main_changed: ['Main category changed', 'amber'] };
+function categoryHistoryHTML(list) {
+  if (!list.length) return '<div class="small muted" id="pro-cathist">No category changes recorded yet (categories set at the spreadsheet import are shown above).</div>';
+  return `<div id="pro-cathist"><div class="small" style="font-weight:600;margin:4px 0 6px">Category history</div>${tableHTML('pro-cathist-t', [
+    { label: 'Date', get: (r) => esc(fmtDateTime(r.at)), nosort: true },
+    { label: 'Change', get: (r) => pill(...(CAT_ACTION[r.action] || [r.action, 'outline'])), nosort: true },
+    { label: 'Category', get: (r) => catPill(r.category), nosort: true },
+    { label: 'By', get: (r) => esc(r.by_name || '—'), nosort: true },
+    { label: 'Note / reason', cls: 'wrap', get: (r) => esc(r.note || ''), nosort: true }
+  ], list, { pageSize: 50 })}</div>`;
+}
+// Add a service category to a driver who is already registered (no new record)
+function addCategoryForm(driver, cat) {
+  let chosen = driver || null;
+  const body = `<form class="form" novalidate>
+    ${field('Service category', selectHTML('category', catOptions(), cat || '', { req: true, blank: 'Choose category' }), { req: true, full: true })}
+    <div class="f full"><label>Driver <span class="req">*</span></label><div id="cat-driver"></div><div class="hint">Search the existing driver database by name, Driver ID or mobile number.</div></div>
+    ${field('Note', '<input name="note" maxlength="200" placeholder="Optional, e.g. Started parcel deliveries">', { full: true })}
+    <div class="full note">The driver keeps one record: the same Driver ID, personal details, photos, documents, Drive folder and history. Only the new service category is added.</div>
+  </form>`;
+  const m = openModal({ title: driver ? `Add service category – ${driver.full_name}` : `Add existing driver${cat ? ' to ' + CAT[cat] : ''}`, wide: true, body,
+    footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>Add to category</button>' });
+  const form = m.el.querySelector('form'), box = m.el.querySelector('#cat-driver');
+  const show = () => {
+    const c = form.category.value;
+    if (!chosen) { mountPicker(box, (d) => { chosen = d; show(); }); return; }
+    const already = c && hasCat(chosen, c);
+    box.innerHTML = `<div class="chosen"><div style="flex:1">${driverLine(chosen)}<div style="margin-top:6px">${catPills(chosen)}</div>${already ? `<div class="err" style="margin:8px 0 0">${esc(chosen.full_name)} is already in ${esc(CAT[c])}.</div>` : ''}</div>${driver ? '' : '<button type="button" class="btn sm" id="chg">Change</button>'}</div>`;
+    const b = box.querySelector('#chg'); if (b) b.onclick = () => { chosen = null; show(); };
+  };
+  form.category.addEventListener('change', show);
+  show();
+  bindForm(m, async (fd) => {
+    if (!fd.category) throw new Error('Choose a service category.');
+    if (!chosen) throw new Error('Choose the driver from the existing driver database.');
+    if (hasCat(chosen, fd.category)) throw new Error(`${chosen.full_name} is already in ${CAT[fd.category]}.`);
+    await api('assignCategory', { driver_id: chosen.id, category: fd.category, note: (fd.note || '').trim() || null });
+    await afterSave(['drivers']);
+    toast(`${chosen.full_name} added to ${CAT[fd.category]}.`, 'ok');
+    render();
+  });
+}
+function removeCategoryForm(d, cat) {
+  const body = `<form class="form" novalidate>
+    <p class="full" style="margin:0">Remove <b>${esc(CAT[cat])}</b> from <b>${esc(d.full_name)}</b>? Their main category (${esc(CAT[d.category])}) and everything else stay. The change is kept in the category history.</p>
+    ${field('Reason', '<input name="reason" required maxlength="200" placeholder="e.g. Stopped parcel deliveries">', { req: true, full: true })}
+  </form>`;
+  const m = openModal({ title: 'Remove service category', body, footer: '<button class="btn" data-close>Cancel</button><button class="btn danger" data-submit>Remove category</button>' });
+  bindForm(m, async (fd) => {
+    await api('removeCategory', { driver_id: d.id, category: cat, reason: (fd.reason || '').trim() });
+    await afterSave(['drivers']);
+    toast(`${CAT[cat]} removed from ${d.full_name}.`, 'ok');
+    render();
   });
 }

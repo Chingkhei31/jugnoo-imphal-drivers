@@ -6,6 +6,8 @@
   'use strict';
 
   const CAT_SHEETS = [
+    { re: /^bike[\s\-_]*parcel/i, cat: 'bike_parcel' },
+    { re: /^e[\s\-_]*rick?shaw[\s\-_]*parcel/i, cat: 'e_rickshaw_parcel' },
     { re: /^pocket/i, cat: 'pocket' },
     { re: /^(comfort|taxi)/i, cat: 'taxi_comfort' },
     { re: /^e[\s\-_]*rick?shaw/i, cat: 'e_rickshaw' },
@@ -456,6 +458,16 @@
             d.remarks = [d.remarks, `[${o.sheet} row ${o.row_number}] ${o.driver.remarks}`].filter(Boolean).join(' | ');
           }
         }
+        // parcel tabs are additional service categories: the same driver on a ride tab and a parcel tab stays one record
+        const parcel = [...cats].filter((c) => /_parcel$/.test(c));
+        if (parcel.length && parcel.length < cats.size) {
+          if (/_parcel$/.test(d.category)) d.category = sorted.map((g) => g.driver.category).find((c) => !/_parcel$/.test(c));
+          d.extra_categories = parcel;
+          parcel.forEach((c) => cats.delete(c));
+        } else if (parcel.length && parcel.length === cats.size && cats.size > 1) {
+          d.extra_categories = parcel.filter((c) => c !== d.category);
+          cats.clear(); cats.add(d.category);
+        }
         const where = group.map((g) => `${g.sheet} row ${g.row_number}`).join(', ');
         issues.push(cats.size > 1 ? `Same Driver ID in more than one category tab (${where}); kept ${CATL[d.category]} – please confirm the category`
           : `Same Driver ID appears ${group.length} times (${where}); merged into one record`);
@@ -604,7 +616,7 @@
       summary
     };
   }
-  const CATL = { bike: 'Bike', taxi_comfort: 'Taxi / Comfort', pocket: 'Pocket', e_auto: 'E-Auto', e_rickshaw: 'E-Rickshaw' };
+  const CATL = { bike: 'Bike', taxi_comfort: 'Taxi / Comfort', pocket: 'Pocket', e_auto: 'E-Auto', e_rickshaw: 'E-Rickshaw', bike_parcel: 'Bike Parcel', e_rickshaw_parcel: 'E-Rickshaw Parcel' };
 
   function parseWorkbook(XLSX, data, fileName, staffNames) {
     const wb = XLSX.read(data, { type: data instanceof ArrayBuffer ? 'array' : 'buffer', cellDates: false, cellNF: true, cellStyles: true });

@@ -5,11 +5,20 @@
 const CFG = window.DMS_CONFIG || {};
 
 // ---------------------------------------------------------------- constants
-const CAT = { bike: 'Bike', taxi_comfort: 'Taxi / Comfort', pocket: 'Pocket', e_auto: 'E-Auto', e_rickshaw: 'E-Rickshaw' };
-const CAT_ORDER = ['bike', 'taxi_comfort', 'pocket', 'e_auto', 'e_rickshaw'];
-const CAT_SLUG = { bike: 'bike', taxi_comfort: 'comfort', pocket: 'pocket', e_auto: 'e-auto', e_rickshaw: 'e-rickshaw' };
+const CAT = { bike: 'Bike', taxi_comfort: 'Taxi / Comfort', pocket: 'Pocket', e_auto: 'E-Auto', e_rickshaw: 'E-Rickshaw',
+  bike_parcel: 'Bike Parcel', e_rickshaw_parcel: 'E-Rickshaw Parcel' };
+const CAT_ORDER = ['bike', 'taxi_comfort', 'pocket', 'e_auto', 'e_rickshaw', 'bike_parcel', 'e_rickshaw_parcel'];
+const CAT_SLUG = { bike: 'bike', taxi_comfort: 'comfort', pocket: 'pocket', e_auto: 'e-auto', e_rickshaw: 'e-rickshaw',
+  bike_parcel: 'bike-parcel', e_rickshaw_parcel: 'e-rickshaw-parcel' };
 const SLUG_CAT = Object.fromEntries(Object.entries(CAT_SLUG).map(([k, v]) => [v, k]));
-const CAT_COLOR = { bike: '#2563eb', taxi_comfort: '#7c3aed', pocket: '#f5a300', e_auto: '#0d9488', e_rickshaw: '#db2777' };
+const CAT_COLOR = { bike: '#2563eb', taxi_comfort: '#7c3aed', pocket: '#f5a300', e_auto: '#0d9488', e_rickshaw: '#db2777',
+  bike_parcel: '#ea580c', e_rickshaw_parcel: '#65a30d' };
+// a driver has one main category and may also work in more service categories (one record, one Driver ID)
+const driverCats = (d) => [d.category].concat(d.extra_categories || []).filter((c, i, a) => c && a.indexOf(c) === i);
+const hasCat = (d, c) => !!d && (d.category === c || (d.extra_categories || []).includes(c));
+const catNames = (d) => driverCats(d).map((c) => CAT[c]).join(', ');
+// a ban or unban belongs to a category when its driver works in it (or, for a removed driver, by the category saved with the ban)
+const banInCat = (b, c) => { const d = S.byId.get(b.driver_id); return d ? hasCat(d, c) : b.driver_category === c; };
 
 const JOIN = {
   new_enquiry: ['New Enquiry', 'blue'], documents_pending: ['Documents Pending', 'amber'],
@@ -121,6 +130,9 @@ function fileSize(b) { if (!b && b !== 0) return ''; if (b < 1024) return b + ' 
 // pills
 const pill = (t, c = '') => `<span class="pill ${c}">${esc(t)}</span>`;
 const catPill = (c) => c ? `<span class="pill outline"><i style="width:8px;height:8px;border-radius:50%;background:${CAT_COLOR[c]}"></i>${esc(CAT[c])}</span>` : pill('No category');
+// main category first, then the additional ones (marked +)
+const catPills = (d) => !d.category && !(d.extra_categories || []).length ? pill('No category')
+  : driverCats(d).map((c, i) => i === 0 && c === d.category ? catPill(c) : `<span class="pill outline" title="Additional service category"><i style="width:8px;height:8px;border-radius:50%;background:${CAT_COLOR[c]}"></i>+ ${esc(CAT[c])}</span>`).join(' ');
 const statusPill = (s) => s === 'active' ? pill('Active', 'green') : s === 'inactive' ? pill('Inactive', 'grey') : pill('Not recorded', 'outline');
 const waPill = (s) => s === 'added' ? pill('In WhatsApp', 'green') : s === 'not_added' ? pill('Not added', 'amber') : pill('Not recorded', 'outline');
 const verPill = (s) => s === 'verified' ? pill('Verified', 'green') : s === 'pending' ? pill('Pending', 'amber') : s === 'rejected' ? pill('Rejected', 'red') : pill('Not recorded', 'outline');
@@ -444,7 +456,8 @@ function exportButtons(act) {
 // shared export columns
 const DRIVER_EXPORT = [
   ['Serial No', (d) => d.serial_no], ['Driver Name', (d) => d.full_name], ['Driver ID / UID', (d) => d.driver_uid],
-  ['Mobile Number', (d) => d.mobile], ['Vehicle Category', (d) => CAT[d.category]], ['Registration Date', (d) => d.registration_date],
+  ['Mobile Number', (d) => d.mobile], ['Vehicle Category', (d) => CAT[d.category]],
+  ['Additional Service Categories', (d) => (d.extra_categories || []).map((c) => CAT[c]).join(', ')], ['Registration Date', (d) => d.registration_date],
   ['Status', (d) => d.status ? (d.status === 'active' ? 'Active' : 'Inactive') : ''],
   ['WhatsApp Group', (d) => d.whatsapp_status === 'added' ? 'Added' : d.whatsapp_status === 'not_added' ? 'Not Added' : ''],
   ['WhatsApp Added By', (d) => d.whatsapp_added_by_name], ['WhatsApp Note', (d) => d.whatsapp_note],
@@ -590,7 +603,7 @@ function driverMatches(q, limit = 8, pool = S.drivers) {
   return out;
 }
 function driverLine(d) {
-  return `<b>${esc(d.full_name)}</b> <small>${esc(d.driver_uid || 'no ID')} · ${esc(d.mobile || 'no mobile')} · ${esc(CAT[d.category])}</small>`;
+  return `<b>${esc(d.full_name)}</b> <small>${esc(d.driver_uid || 'no ID')} · ${esc(d.mobile || 'no mobile')} · ${esc(catNames(d))}</small>`;
 }
 // Renders a search box; calls onPick(driver) when chosen
 function mountPicker(root, onPick, placeholder = 'Type driver name, Driver ID or mobile number') {

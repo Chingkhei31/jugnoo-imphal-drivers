@@ -12,7 +12,7 @@ function pageUnbans() {
   return `<div class="ph"><div><h1>Unban drivers</h1><p>Search a driver to see their ban status. ${isManager() ? 'Your unbans are approved immediately.' : 'You can unban a driver yourself from the last day of the ban. Earlier unbans need a Manager or Admin.'} The original ban record is never deleted.</p></div>
     <div class="actions">${exportButtons('export-unbans')}</div></div>
   <div class="card"><div class="card-b"><div id="unban-picker"></div>
-    ${sel ? `<div style="margin-top:14px" class="chosen"><div style="flex:1">${driverLine(sel)}<div style="margin-top:6px">${catPill(sel.category)} ${statusPill(sel.status)} ${driverBanBadge(sel) || pill(sel.ban_count ? 'Not banned now' : 'Never banned', 'green')}</div></div><a class="btn sm" href="#/driver/${sel.id}">Open profile</a></div>
+    ${sel ? `<div style="margin-top:14px" class="chosen"><div style="flex:1">${driverLine(sel)}<div style="margin-top:6px">${catPills(sel)} ${statusPill(sel.status)} ${driverBanBadge(sel) || pill(sel.ban_count ? 'Not banned now' : 'Never banned', 'green')}</div></div><a class="btn sm" href="#/driver/${sel.id}">Open profile</a></div>
       <div style="margin-top:12px">${selBans.length ? selBans.map((b) => {
         const canUnban = unbanAllowed(b) && !S.unbans.some((u) => u.ban_id === b.id && u.approval_status === 'pending');
         return `<div class="ban-card ${b.effective_status === 'active' ? 'active' : ''}"><div class="row1"><div><b>Ban #${b.ban_no} · ${esc(b.reason_category)}</b> ${banPill(b.effective_status)}</div>
@@ -26,7 +26,7 @@ function pageUnbans() {
   <div id="unban-table">${unbansTable()}</div>`;
 }
 function filterUnbans(f) {
-  return S.unbans.filter((u) => (!f.tab || f.tab === 'all' || u.approval_status === f.tab) && (!f.cat || u.driver_category === f.cat)
+  return S.unbans.filter((u) => (!f.tab || f.tab === 'all' || u.approval_status === f.tab) && (!f.cat || banInCat(u, f.cat))
     && (!f.staff || u.requested_by === f.staff || u.approved_by === f.staff) && inRange(u.unban_date, f.from, f.to) && searchHit(f.q, u.driver_name, u.driver_uid, u.driver_mobile));
 }
 function unbansTable() {
@@ -152,7 +152,7 @@ function pageQuality() {
   ${pick ? `<div class="actions" style="justify-content:flex-end;margin-bottom:8px">${exportButtons('export-quality')}</div>${tableHTML('quality-' + pick[0], [
     { label: 'Driver', cls: 'name', get: (d) => `<b>${esc(d.full_name)}</b><small>${esc(d.mobile || 'No mobile')}</small>`, sort: (d) => norm(d.full_name) },
     { label: 'Driver ID', get: (d) => esc(d.driver_uid || '—'), sort: (d) => d.driver_uid },
-    { label: 'Category', get: (d) => catPill(d.category), sort: (d) => d.category },
+    { label: 'Category', get: (d) => catPills(d), sort: (d) => d.category },
     { label: 'Status', get: (d) => statusPill(d.status), sort: (d) => d.status },
     { label: 'Remarks', cls: 'wrap', get: (d) => `<span class="small">${esc((d.remarks || '').slice(0, 160))}</span>`, nosort: true }
   ], pick[2], { rowAttrs: (d) => `class="click" data-act="go" data-href="#/driver/${d.id}"` })}` : '<p class="small muted">Choose a check above to see the drivers.</p>'}
@@ -298,7 +298,7 @@ function pageStaff() {
     { label: 'Make', get: (x) => esc(x.make), sort: (x) => norm(x.make) },
     { label: 'Model', get: (x) => esc(x.model), sort: (x) => norm(x.model) },
     { label: 'In the list', get: (x) => x.is_active ? pill('Shown', 'green') : pill('Switched off', 'outline'), sort: (x) => !x.is_active },
-    { label: 'Drivers', get: (x) => num(S.drivers.filter((d) => d.category === x.category && norm(d.vehicle_make) === norm(x.make) && norm(d.vehicle_model) === norm(x.model)).length), nosort: true },
+    { label: 'Drivers', get: (x) => num(S.drivers.filter((d) => hasCat(d, x.category) && norm(d.vehicle_make) === norm(x.make) && norm(d.vehicle_model) === norm(x.model)).length), nosort: true },
     { label: '', nosort: true, get: (x) => isAdmin() ? `<span class="actions"><button class="btn sm" data-act="edit-vmodel" data-id="${x.id}">Edit</button><button class="btn sm" data-act="toggle-vmodel" data-id="${x.id}">${x.is_active ? 'Switch off' : 'Switch on'}</button></span>` : '' }
   ], S.vehicle_models || [], { pageSize: 50, empty: 'No vehicle models in the list yet.' })}`;
 }
