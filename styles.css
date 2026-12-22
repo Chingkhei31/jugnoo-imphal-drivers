@@ -259,3 +259,27 @@ details.raw td{padding:4px 10px 4px 0;vertical-align:top}
 @media print{.side,.top,.actions,.filters,.chips,.tabs{display:none!important}.app{display:block}}
 .docs-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:4px}
 .viewer-body audio{width:min(520px,100%)}
+
+/* driver and vehicle photos */
+.pth{width:46px;height:46px;border-radius:10px;border:1px solid var(--line);background:#f3f4f6;padding:0;display:grid;place-items:center;overflow:hidden;cursor:pointer;position:relative;color:#9aa1ad;flex:none}
+.pth:hover{border-color:#c9ced8}.pth:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.pth svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.6}
+.pth .pimg{width:100%;height:100%;display:grid;place-items:center}
+.pth img{width:100%;height:100%;object-fit:cover;display:block}
+.pth .pimg.loading{background:linear-gradient(90deg,#eef0f3,#f7f8fa,#eef0f3);background-size:200% 100%;animation:shimmer 1.2s infinite}
+.pth .pimg.none .ico,.pth .ico{display:grid;place-items:center}
+.pth.empty{border-style:dashed;background:#fafbfc;color:#b3b9c3}
+.pth.empty b{position:absolute;right:3px;bottom:1px;font-size:13px;line-height:1;color:var(--muted);font-weight:700}
+.pth.lg{width:120px;height:120px;border-radius:14px}.pth.lg svg{width:40px;height:40px}.pth.lg.empty b{font-size:18px;right:7px;bottom:4px}
+.pth.sm{width:64px;height:64px}
+.pth.avatar{width:56px;height:56px;border-radius:14px}
+@keyframes shimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}
+.t td.ph-cell{padding-top:6px;padding-bottom:6px;width:58px}
+.t td.name .nb{display:block;margin-top:4px}
+.t .actions.nowrap{flex-wrap:nowrap}
+.photo-row{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start}
+.photo-slot{display:grid;gap:8px;justify-items:start}
+.photo-slot .lbl,.photo-more .lbl{font-size:12.5px;font-weight:650;color:var(--muted)}
+.photo-more{display:grid;gap:8px;min-width:200px;flex:1}
+.mini-photos{display:flex;flex-wrap:wrap;gap:8px}
+@media (max-width:640px){.pth.lg{width:96px;height:96px}.photo-row{gap:16px}}
