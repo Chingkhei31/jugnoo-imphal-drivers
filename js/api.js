@@ -6,8 +6,8 @@
 
 const SESSION_KEY = 'jdms_session_v1';
 const SMALL_UPLOAD = 5 * 1024 * 1024; // larger files are sent in pieces
-const READ_ACTIONS = new Set(['ping', 'whoami', 'bootstrap', 'activity', 'driverExtras', 'joiningFiles', 'banFiles', 'allFiles',
-  'importBatches', 'importRows', 'fileData', 'fileChunk', 'thumbs']);
+const READ_ACTIONS = new Set(['ping', 'whoami', 'bootstrap', 'activity', 'driverExtras', 'joiningFiles', 'joiningExtras', 'banFiles', 'banEvidence',
+  'allFiles', 'importBatches', 'importRows', 'fileData', 'fileChunk', 'thumbs', 'photoThumbs', 'driverPhotos']);
 
 const Session = {
   token: null,
@@ -16,6 +16,7 @@ const Session = {
 };
 
 let onSignedOut = null; // set by main.js: shows the sign-in page
+let onSync = null; // set by core.js: puts the records a save sends back into the lists on screen
 let apiInFlight = 0; // requests still waiting for an answer (an automatic update waits for these)
 async function api(action, args = {}) {
   apiInFlight++;
@@ -48,7 +49,14 @@ async function apiCall(action, args) {
     }
     throw err;
   }
+  if (out.sync && onSync) { try { onSync(out.sync); } catch (e) { console.error('sync', e); } }
   return out.data;
+}
+// lists can arrive as { __cols: [...], __rows: [[...]] } (a third of the size): back to records
+function unpackRows(v) {
+  if (!v || !Array.isArray(v.__cols) || !Array.isArray(v.__rows)) return v;
+  const c = v.__cols, n = c.length;
+  return v.__rows.map((r) => { const o = {}; for (let i = 0; i < n; i++) o[c[i]] = r[i]; return o; });
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -103,8 +111,8 @@ async function makeThumb(file, max = 160) {
 // extra: { make_primary } for vehicle photos
 async function uploadToDrive(target, file, docType, note, onProgress, extra = {}) {
   const meta = Object.assign({}, target, { doc_type: docType, file_name: file.name, mime_type: file.type || '', note: note || null }, extra);
-  const isPhoto = target.kind === 'driver_document' && Object.values(PHOTO_SLOT).includes(docType);
-  const thumb = isPhoto ? await makeThumb(file) : null;
+  // a small preview made here, so lists and ban evidence show pictures at once
+  const thumb = /^image\//i.test(file.type || '') ? await makeThumb(file) : null;
   if (thumb) meta.thumb = thumb;
   const tick = (n) => { if (onProgress) onProgress(Math.min(1, n / Math.max(file.size, 1))); };
   if (file.size <= SMALL_UPLOAD) {
