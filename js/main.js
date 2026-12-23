@@ -21,6 +21,7 @@ const NAV = [
   { r: 'drivers', label: 'Driver database', icon: 'users', count: () => S.drivers.length },
   ...CAT_ORDER.map((c) => ({ r: 'drivers', cat: c, label: CAT[c], sub: true, count: () => S.drivers.filter((d) => hasCat(d, c)).length })),
   { r: 'joining', label: 'Office Visit Register', icon: 'join', count: () => S.joining.filter((j) => JOIN_OPEN.includes(j.joining_status)).length },
+  { r: 'photo-search', label: 'Photo search', icon: 'camera', show: () => photoSearchAllowed() },
   { sec: 'Bans' },
   { r: 'bans', label: 'Ban management', icon: 'ban', count: () => S.bans.filter((b) => b.effective_status === 'pending_verification' || b.unban_due).length, alert: true },
   { r: 'unbans', label: 'Unban', icon: 'unban', count: () => S.unbans.filter((u) => u.approval_status === 'pending').length, alert: true },
@@ -34,6 +35,7 @@ function shell(inner) {
   const r = S.route;
   const nav = NAV.map((n) => {
     if (n.sec) return `<div class="sec">${esc(n.sec)}</div>`;
+    if (n.show && !n.show()) return '';
     const on = r.name === n.r && (n.cat ? r.cat === n.cat : !(n.r === 'drivers' && r.cat)) || (n.r === 'drivers' && !n.cat && r.name === 'driver');
     const c = n.count ? n.count() : null;
     return `<a href="#/${n.r}${n.cat ? '/' + CAT_SLUG[n.cat] : ''}" class="${on ? 'on' : ''} ${n.sub ? 'sub' : ''}">${n.icon ? ICON[n.icon] : ''}<span>${esc(n.label)}</span>${c != null && (c > 0 || !n.alert) ? `<span class="cnt ${n.alert && c ? 'alert' : ''}">${num(c)}</span>` : ''}</a>`;
@@ -67,7 +69,8 @@ const PAGES = {
   unbans: { html: pageUnbans, after: afterUnbans },
   activity: { html: pageActivity, after: afterActivity },
   quality: { html: pageQuality, after: afterQuality },
-  staff: { html: pageStaff }
+  staff: { html: pageStaff },
+  'photo-search': { html: pagePhotoSearch, after: afterPhotoSearch }
 };
 
 let lastHash = null;
@@ -242,7 +245,7 @@ async function refreshInBackground() {
 // ---------------------------------------------------------------- automatic updates
 // The version of this copy of the app. When a new version is published, change it here,
 // in version.json and in every ?v= in index.html, all to the same value.
-const APP_VERSION = '2026-12-23.7';
+const APP_VERSION = '2026-12-24.1';
 const UPDATE_KEY = 'jdms_update_try';
 let updateTimer = null;
 let updateNoted = false;

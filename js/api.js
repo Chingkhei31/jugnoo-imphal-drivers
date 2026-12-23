@@ -9,7 +9,7 @@
 const SESSION_KEY = 'jdms_session_v1';
 const SMALL_UPLOAD = 5 * 1024 * 1024; // larger files are sent in pieces
 const READ_ACTIONS = new Set(['ping', 'whoami', 'bootstrap', 'activity', 'driverExtras', 'joiningFiles', 'joiningExtras', 'banFiles', 'banEvidence',
-  'allFiles', 'importBatches', 'importRows', 'fileData', 'fileChunk', 'thumbs', 'photoThumbs', 'driverPhotos', 'photosWithoutVersions']);
+  'allFiles', 'importBatches', 'importRows', 'fileData', 'fileChunk', 'thumbs', 'photoThumbs', 'driverPhotos', 'photosWithoutVersions', 'faceIndex']);
 
 const Session = {
   token: null,
@@ -18,6 +18,7 @@ const Session = {
     this.token = t || null;
     try { if (t) localStorage.setItem(SESSION_KEY, t); else localStorage.removeItem(SESSION_KEY); } catch (_) { /* private mode */ }
     if (!t) DataCache.clear(); // signed out or sign-in expired: no copy of the data stays on this device
+    if (!t && window.DMSFaces) window.DMSFaces.forget(); // and nothing of photo search
   },
   tag() { return this.token ? this.token.slice(-16) : ''; } // which sign-in a saved copy belongs to
 };

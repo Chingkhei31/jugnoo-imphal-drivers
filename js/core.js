@@ -73,7 +73,8 @@ const ACTION_LABEL = {
   'staff.login_reset': 'Staff login reset', 'settings.updated': 'Settings changed', 'import.completed': 'Spreadsheet imported',
   'file.uploaded': 'Document uploaded', 'file.removed': 'Document removed',
   'photo.driver': 'Driver photo', 'photo.vehicle': 'Vehicle photo', 'photo.optimised': 'Photo copies created',
-  'vehicle_model.added': 'Vehicle model added', 'vehicle_model.updated': 'Vehicle model changed'
+  'vehicle_model.added': 'Vehicle model added', 'vehicle_model.updated': 'Vehicle model changed',
+  'face.search': 'Photo search', 'face.confirmed': 'Identity confirmed (photo search)', 'face.index_updated': 'Photo search prepared'
 };
 
 // ---------------------------------------------------------------- helpers

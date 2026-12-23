@@ -57,7 +57,7 @@ const ACTION_GROUPS = [
   ['driver.created', 'Driver added'], ['driver.updated', 'Driver information edited'], ['photo.driver', 'Driver photo updated'], ['photo.vehicle', 'Vehicle photo updated'],
   ['driver.verification_', 'Verification status changed'], ['ban.created', 'Ban applied'], ['unban|ban.unbanned', 'Unban processed'], ['joining.', 'Office visit record updated'],
   ['driver.', 'All driver changes'], ['driver.verification_verified', 'Driver verified'], ['driver.whatsapp_added', 'Added to WhatsApp'],
-  ['ban.', 'Bans'], ['evidence.', 'Evidence'], ['file.', 'Documents'], ['photo.', 'Photos'], ['unban.', 'Unbans'], ['staff.', 'Staff'], ['settings.', 'Settings'], ['vehicle_model.', 'Vehicle models'], ['import.', 'Imports']
+  ['ban.', 'Bans'], ['evidence.', 'Evidence'], ['file.', 'Documents'], ['photo.', 'Photos'], ['unban.', 'Unbans'], ['staff.', 'Staff'], ['settings.', 'Settings'], ['vehicle_model.', 'Vehicle models'], ['import.', 'Imports'], ['face.', 'Photo search']
 ];
 function pageActivity() {
   const f = F('activity');
@@ -402,3 +402,22 @@ document.addEventListener('change', async (e) => {
   await afterSave(['settings']);
   toast('Setting saved.', 'ok');
 });
+
+// ---------------------------------------------------------------- photo search (Admins and Managers)
+// Its code (js/faces.js) and the face tools are loaded only when this page is opened.
+const photoSearchAllowed = () => isManager();
+let facesScript = null;
+function pagePhotoSearch() {
+  if (!photoSearchAllowed()) return '<div class="ph"><div><h1>Photo search</h1></div></div><div class="note">Photo search is only for Admins and Managers.</div>';
+  return window.DMSFaces ? DMSFaces.page() : '<div class="loading" style="min-height:240px"><div><div class="spin"></div>Opening photo search…</div></div>';
+}
+async function afterPhotoSearch() {
+  if (!photoSearchAllowed()) return;
+  if (window.DMSFaces) return DMSFaces.after();
+  facesScript = facesScript || new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'js/faces.js?v=' + APP_VERSION; s.onload = res; s.onerror = () => { facesScript = null; rej(new Error('load')); }; document.head.appendChild(s); });
+  try { await facesScript; } catch (_) {
+    const p = $('#page'); if (p && S.page === 'photo-search') p.innerHTML = '<div class="err">Photo search could not be opened. Check the internet connection and try again.</div>';
+    return;
+  }
+  if (S.page === 'photo-search' && !modalStack.length) render();
+}
