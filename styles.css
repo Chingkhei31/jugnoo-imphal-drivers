@@ -351,3 +351,58 @@ button[data-busy]{cursor:progress;opacity:.85}
   .t.t-cards td.act{justify-content:stretch;padding-top:8px}.t.t-cards td.act .btn{width:100%;justify-content:center}
   .t.t-cards td[colspan]{display:block}.t.t-cards td[colspan]::before{display:none}
 }
+/* Dashboard, driver list and profile (Dec 2026 update) */
+.quick{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin:0 0 16px}
+.qbtn{display:flex;align-items:center;gap:10px;height:48px;padding:0 14px;border:1px solid var(--line);border-radius:var(--r);background:#fff;font:inherit;font-size:14.5px;font-weight:600;color:var(--ink);cursor:pointer;box-shadow:var(--shadow);text-align:left}
+.qbtn:hover{border-color:#cfd4db}
+.qbtn svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.qbtn.primary{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
+.qbtn.primary:hover{background:#e89a00}
+.stat-group{margin-bottom:6px}
+.stat-group h2.grp{font-size:12.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:4px 0 8px}
+.stat-group .stats{margin-bottom:14px}
+.cat-chips .cdot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.chip.on .cdot{box-shadow:0 0 0 2px #fff}
+.ph2{display:flex;gap:6px}
+.t td.ph-cell{width:auto}
+a.dname{color:var(--ink);font-weight:600;text-decoration:none}
+a.dname:hover{text-decoration:underline}
+.mob-in{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:8px;border:1px solid var(--line);background:#fff;color:var(--ink);text-decoration:none;flex:none}
+.icon-btn span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.icon-btn svg,.btn.wa svg{width:17px;height:17px;fill:none;stroke:#128c4a;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.icon-btn.wa:hover,.btn.wa:hover{border-color:#9bd3b3;background:#f2fbf6}
+.t-foot .ps{margin-left:14px;display:inline-flex;align-items:center;gap:6px}
+.t-foot .ps select{height:30px;padding:0 6px;border:1px solid var(--line);border-radius:7px;background:#fff;font:inherit}
+.fold-btn{display:none}
+.fold-btn .n{background:var(--ink);color:#fff;border-radius:999px;padding:0 7px;font-size:12px}
+.fold-btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
+.jump{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
+.jump button{height:32px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:#fff;font:inherit;font-size:13.5px;font-weight:550;cursor:pointer;color:var(--ink)}
+.jump button:hover{border-color:#cfd4db;background:#fafbfc}
+.upd-pill{font-size:12px;background:var(--blue-bg);color:var(--blue);border-radius:999px;padding:3px 10px;margin-right:10px;font-weight:600}
+[id^="sec-"]{scroll-margin-top:12px}
+@media (max-width:640px){
+  .quick{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .qbtn{height:46px;font-size:14px;padding:0 10px}
+  .fold-btn{display:inline-flex;flex:1 1 100%}
+  .filters.fold:not(.open)>:not(input[type=search]):not(.fold-btn){display:none}
+  .jump{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}
+  .jump button{flex:none}
+  .t-foot{flex-wrap:wrap;gap:8px}.t-foot .ps{margin-left:0;display:flex;margin-top:6px}
+  /* compact driver cards */
+  .t.t-cards.compact tr{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;row-gap:3px;padding:12px}
+  .t.t-cards.compact td{grid-column:2;justify-content:flex-start;text-align:left;font-size:13.5px}
+  .t.t-cards.compact td::before{min-width:84px;font-size:12px}
+  .t.t-cards.compact td.ph-cell{grid-row:1 / span 4;grid-column:1;padding:0;align-items:flex-start}
+  .t.t-cards.compact td.ph-cell::before,.t.t-cards.compact td.name::before{display:none}
+  .t.t-cards.compact td.ph-cell .ph2{flex-direction:column}
+  .t.t-cards.compact td.name{grid-column:2;font-size:16px;padding:0}
+  .t.t-cards.compact td.act{grid-column:1 / -1}
+  .t.t-cards.compact td.act .actions{display:flex;width:100%;gap:8px}.t.t-cards.compact td.act .btn{flex:1}
+}
+.stat-group .stats{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}
+.filters input[type=search]{min-width:300px;max-width:420px}
+@media (max-width:640px){.filters input[type=search]{min-width:0}.t.t-cards.compact td.name{grid-row:1}}
+.t td.name small.uid-sm{display:none;color:var(--muted);font-size:12.5px}
+@media (max-width:1340px){.t th.did,.t td.did{display:none!important}.t td.name small.uid-sm{display:block}}

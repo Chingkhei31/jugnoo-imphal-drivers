@@ -169,6 +169,9 @@ function driverBanBadge(d) {
 }
 
 const ICON = {
+  chat: '<svg viewBox="0 0 24 24"><path d="M4 19.5l1.3-3.6A8 8 0 1 1 8.6 19z"/><path d="M9 9.5c.3 1.7 1.8 3.6 3.6 4.4l1.3-1 1.8.9"/></svg>',
+  camera: '<svg viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13.5" r="3.5"/></svg>',
+  filter: '<svg viewBox="0 0 24 24"><path d="M4 5h16l-6 8v5l-4 2v-7z"/></svg>',
   dash: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
   users: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14.5c2.4.2 4 1.8 4.6 4.5"/></svg>',
   join: '<svg viewBox="0 0 24 24"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.8-3.6 3.4-5.5 6.5-5.5 1.4 0 2.6.3 3.7 1"/><path d="M18 14v6M15 17h6"/></svg>',
@@ -205,7 +208,47 @@ function errMsg(e) {
   return m;
 }
 
+// byId for profiles; dupMobile = how many drivers share each 10-digit mobile number
+function indexDrivers() {
+  S.byId = new Map(S.drivers.map((x) => [x.id, x]));
+  const m = new Map();
+  S.drivers.forEach((x) => { const k = x.mobile_digits; if (k && k.length === 10) m.set(k, (m.get(k) || 0) + 1); });
+  S.dupMobile = m;
+}
+const dupCount = (d) => (d.mobile_digits && S.dupMobile ? (S.dupMobile.get(d.mobile_digits) || 1) - 1 : 0);
+// WhatsApp chat link for an Indian 10-digit mobile number
+const waHref = (digits) => (digits && digits.length === 10 ? 'https://wa.me/91' + digits : '');
+const waButton = (digits, cls = 'btn sm wa') => waHref(digits) ? `<a class="${cls}" href="${waHref(digits)}" target="_blank" rel="noopener" data-act="wa-open" title="Open a WhatsApp chat" aria-label="WhatsApp chat">${ICON.chat}<span>WhatsApp</span></a>` : '';
+// filters that fold away on phones; the search box always shows
+function foldFilters(f, inner, search) {
+  const n = Object.entries(f).filter(([k, v]) => v && k !== 'q' && !k.startsWith('_')).length;
+  return `<div class="filters fold ${S.ui.fOpen ? 'open' : ''}">${search}<button type="button" class="btn fold-btn" data-act="toggle-filters" aria-expanded="${S.ui.fOpen ? 'true' : 'false'}">${ICON.filter} Filters${n ? ` <span class="n">${n}</span>` : ''}</button>${inner}</div>`;
+}
+// ---------------------------------------------------------------- copy on this device
+const CACHE_V = 1;
+const CACHE_KEYS = ['staff', 'settings', 'drivers', 'joining', 'bans', 'unbans', 'vehicle_models'];
+let cacheTimer = null;
+function saveCache() {
+  clearTimeout(cacheTimer); cacheTimer = null;
+  if (!S.me || !Session.token || S.fromCache) return; // only a copy that came from the server
+  const v = { v: CACHE_V, tk: Session.tag(), at: (S.loadedAt || new Date()).getTime(), me: S.me };
+  CACHE_KEYS.forEach((k) => { v[k] = S[k]; });
+  DataCache.put(v);
+}
+const saveCacheSoon = () => { clearTimeout(cacheTimer); cacheTimer = setTimeout(saveCache, 1500); };
+async function restoreCache() {
+  const c = await DataCache.get();
+  if (!c || c.v !== CACHE_V || !c.me || c.tk !== Session.tag()) return false;
+  CACHE_KEYS.forEach((k) => { if (c[k] !== undefined) { S[k] = c[k]; S.seen[k] = { t: 0, by: new Map() }; } });
+  S.me = c.me;
+  indexDrivers();
+  S.loadedAt = new Date(c.at);
+  S.fromCache = true;
+  return true;
+}
+
 async function loadCore(parts, opts = {}) {
+  const seq = S.syncSeq || 0;
   const want = parts || ['staff', 'settings', 'drivers', 'joining', 'bans', 'unbans', 'vehicle_models'];
   // bans change the driver list (ban badges), so they always come together
   if (want.includes('bans') && !want.includes('drivers')) want.push('drivers');
@@ -217,13 +260,18 @@ async function loadCore(parts, opts = {}) {
     S[k] = unpackRows(d[k]);
     S.seen[k] = { t: d.t || 0, by: new Map() }; // server time of this full list
   }
-  S.byId = new Map(S.drivers.map((x) => [x.id, x]));
+  // a save answered while this list was on its way: its records are newer, so read once more
+  if ((S.syncSeq || 0) !== seq && !opts.again) return loadCore(parts, Object.assign({}, opts, { again: true }));
+  indexDrivers();
   S.loadedAt = new Date();
   S.syncOK = String(d.version || '') >= '2026-12-22.5'; // this backend sends changed records back after every save
+  if (!parts) { S.fromCache = false; saveCache(); } else saveCacheSoon();
 }
 // Records sent back with a save: put them in place of the old ones (no need to download everything again)
 const tsOf = (v) => { const t = Date.parse(v); return isNaN(t) ? 0 : t; };
 function applySync(s) {
+  S.syncSeq = (S.syncSeq || 0) + 1;
+  saveCacheSoon();
   if (s.reload) { loadCore().then(() => { if (S.page && !modalStack.length) render(); }).catch((e) => toast(errMsg(e), 'err')); return; }
   const removed = s.removed || {}, t = s.t || 0;
   // answers can arrive out of order (uploads run side by side): never put an older record over a newer one
@@ -249,7 +297,7 @@ function applySync(s) {
   if (s.staff && newer('staff', '*')) S.staff = s.staff;
   if (s.settings && newer('settings', '*')) S.settings = s.settings;
   if (s.vehicle_models && newer('vehicle_models', '*')) S.vehicle_models = s.vehicle_models;
-  if (s.drivers || (removed.drivers || []).length) S.byId = new Map(S.drivers.map((x) => [x.id, x]));
+  if (s.drivers || (removed.drivers || []).length) indexDrivers();
 }
 onSync = applySync;
 // after a save: the changed records already came back with the answer; older backends need a reload
@@ -389,20 +437,22 @@ function sortRows(rows, cols, st) {
   });
   return keyed.map((x) => x.r);
 }
-function tableHTML(key, cols, rows, { rowAttrs, pageSize = 50, empty = 'Nothing to show.', cards = false } = {}) {
+function tableHTML(key, cols, rows, { rowAttrs, pageSize = 50, empty = 'Nothing to show.', cards = false, sizes = null } = {}) {
   const st = (S.ui[key] = S.ui[key] || { sort: null, dir: 'asc', page: 0 });
+  if (sizes && sizes.includes(st.ps)) pageSize = st.ps;
   const sorted = sortRows(rows, cols, st);
   const pages = Math.max(1, Math.ceil(sorted.length / pageSize));
   if (st.page >= pages) st.page = pages - 1;
   const slice = sorted.slice(st.page * pageSize, st.page * pageSize + pageSize);
-  const head = cols.map((c, i) => `<th class="${c.nosort ? 'nosort' : ''}" ${c.nosort ? '' : `data-act="sort" data-t="${key}" data-i="${i}"`}>${esc(c.label)}${st.sort === i ? `<span class="arr">${st.dir === 'asc' ? '▲' : '▼'}</span>` : ''}</th>`).join('');
+  const head = cols.map((c, i) => `<th class="${c.nosort ? 'nosort' : ''}${c.hcls ? ' ' + c.hcls : ''}" ${c.nosort ? '' : `data-act="sort" data-t="${key}" data-i="${i}"`}>${esc(c.label)}${st.sort === i ? `<span class="arr">${st.dir === 'asc' ? '▲' : '▼'}</span>` : ''}</th>`).join('');
   const body = slice.length ? slice.map((r) => `<tr ${rowAttrs ? rowAttrs(r) : ''}>${cols.map((c) => `<td class="${c.cls || ''}"${cards ? ` data-label="${esc(c.label)}"` : ''}>${c.get(r) ?? ''}</td>`).join('')}</tr>`).join('')
     : `<tr><td colspan="${cols.length}"><div class="empty">${esc(empty)}</div></td></tr>`;
   const from = sorted.length ? st.page * pageSize + 1 : 0;
-  const foot = `<div class="t-foot"><span>Showing ${num(from)}–${num(Math.min(sorted.length, (st.page + 1) * pageSize))} of ${num(sorted.length)}</span>
+  const sizeSel = sizes ? `<label class="ps">Show <select data-ps="${key}" aria-label="Rows per page">${sizes.map((n) => `<option value="${n}" ${n === pageSize ? 'selected' : ''}>${n}</option>`).join('')}</select> per page</label>` : '';
+  const foot = `<div class="t-foot"><span>Showing ${num(from)}–${num(Math.min(sorted.length, (st.page + 1) * pageSize))} of ${num(sorted.length)}${sizeSel}</span>
     ${pages > 1 ? `<span class="actions"><button class="btn sm" data-act="page" data-t="${key}" data-d="-1" ${st.page === 0 ? 'disabled' : ''}>‹ Previous</button>
     <span>Page ${st.page + 1} of ${pages}</span><button class="btn sm" data-act="page" data-t="${key}" data-d="1" ${st.page >= pages - 1 ? 'disabled' : ''}>Next ›</button></span>` : ''}</div>`;
-  return `<div class="tbl-wrap"><table class="t${cards ? ' t-cards' : ''}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${foot}`;
+  return `<div class="tbl-wrap"><table class="t${cards ? ' t-cards' : ''}${cards === 'compact' ? ' compact' : ''}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${foot}`;
 }
 
 // ---------------------------------------------------------------- export

@@ -54,8 +54,10 @@ ACT['export-unbans'] = (el) => exportRows('Unbans', [
 
 // ---------------------------------------------------------------- activity & accountability
 const ACTION_GROUPS = [
-  ['driver.', 'Drivers'], ['driver.verification_verified', 'Driver verified'], ['driver.whatsapp_added', 'Added to WhatsApp'],
-  ['joining.', 'Joining register'], ['ban.', 'Bans'], ['evidence.', 'Evidence'], ['file.', 'Documents'], ['photo.', 'Photos'], ['unban.', 'Unbans'], ['staff.', 'Staff'], ['settings.', 'Settings'], ['vehicle_model.', 'Vehicle models'], ['import.', 'Imports']
+  ['driver.created', 'Driver added'], ['driver.updated', 'Driver information edited'], ['photo.driver', 'Driver photo updated'], ['photo.vehicle', 'Vehicle photo updated'],
+  ['driver.verification_', 'Verification status changed'], ['ban.created', 'Ban applied'], ['unban|ban.unbanned', 'Unban processed'], ['joining.', 'Office visit record updated'],
+  ['driver.', 'All driver changes'], ['driver.verification_verified', 'Driver verified'], ['driver.whatsapp_added', 'Added to WhatsApp'],
+  ['ban.', 'Bans'], ['evidence.', 'Evidence'], ['file.', 'Documents'], ['photo.', 'Photos'], ['unban.', 'Unbans'], ['staff.', 'Staff'], ['settings.', 'Settings'], ['vehicle_model.', 'Vehicle models'], ['import.', 'Imports']
 ];
 function pageActivity() {
   const f = F('activity');
@@ -63,7 +65,7 @@ function pageActivity() {
   S.redraw = () => drawActivity();
   return `<div class="ph"><div><h1>Staff activity & accountability</h1><p>Every important change is recorded automatically and cannot be edited or deleted.</p></div>
     <div class="actions">${exportButtons('export-activity')}</div></div>
-  <div class="filters"><input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search driver or details" aria-label="Search activity">
+  <div class="filters"><input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search driver name, Driver ID or details" aria-label="Search activity">
     ${staffSelect('staff', f.staff)}${optSel('grp', f.grp, ACTION_GROUPS, 'All actions')}${dateRange(f)}</div>
   <div id="act-body"><div class="loading" style="min-height:20vh"><div><div class="spin"></div>Loading activity…</div></div></div>`;
 }
@@ -79,7 +81,12 @@ async function afterActivity() {
   drawActivity();
 }
 function filterActivity(f) {
-  return (S.activity || []).filter((a) => (!f.staff || a.actor_id === f.staff) && (!f.grp || a.action.startsWith(f.grp)) && searchHit(f.q, a.entity_label, a.summary));
+  return (S.activity || []).filter((a) => (!f.staff || a.actor_id === f.staff) && (!f.grp || f.grp.split('|').some((g) => a.action.startsWith(g))) && searchHit(f.q, a.entity_label, a.summary, actDriverUid(a)));
+}
+const actDriverUid = (a) => (a.driver_id && S.byId.has(a.driver_id) ? S.byId.get(a.driver_id).driver_uid || '' : '');
+function actDriverUidCell(a) {
+  const u = actDriverUid(a);
+  return u ? `<a class="mono" href="#/driver/${a.driver_id}">${esc(u)}</a>` : '<span class="muted">—</span>';
 }
 function drawActivity() {
   const box = $('#act-body'); if (!box) return;
@@ -113,12 +120,13 @@ function drawActivity() {
     { label: 'When', get: (a) => `<span class="small nowrap">${esc(fmtDateTime(a.at))}</span>`, sort: (a) => a.at },
     { label: 'Staff', get: (a) => `<b>${esc(a.actor_name)}</b>`, sort: (a) => a.actor_name },
     { label: 'Action', get: (a) => esc(ACTION_LABEL[a.action] || a.action), sort: (a) => a.action },
+    { label: 'Driver ID', get: actDriverUidCell, sort: actDriverUid },
     { label: 'Record', get: (a) => a.driver_id && S.byId.has(a.driver_id) ? `<a href="#/driver/${a.driver_id}">${esc(a.entity_label || '')}</a>` : esc(a.entity_label || ''), sort: (a) => a.entity_label },
     { label: 'Details', cls: 'wrap', get: (a) => `<span class="small">${esc(a.summary || '')}</span>${a.changes && a.action.endsWith('updated') ? `<details class="raw"><summary>What changed</summary><table>${Object.entries(a.changes).map(([k, v]) => `<tr><td class="muted">${esc(k.replace(/_/g, ' '))}</td><td>${esc(JSON.stringify(Array.isArray(v) ? v[0] : ''))} → ${esc(JSON.stringify(Array.isArray(v) ? v[1] : v))}</td></tr>`).join('')}</table></details>` : ''}`, nosort: true }
   ], rows, { pageSize: 100, empty: 'No activity in these dates.' })}`;
 }
 ACT['export-activity'] = (el) => exportRows('Activity log', [['When', (a) => fmtDateTime(a.at)], ['Staff', (a) => a.actor_name], ['Action', (a) => ACTION_LABEL[a.action] || a.action],
-  ['Record', (a) => a.entity_label], ['Details', (a) => a.summary], ['Changes', (a) => a.changes ? JSON.stringify(a.changes) : '']], filterActivity(F('activity')), el.dataset.fmt);
+  ['Driver ID', actDriverUid], ['Record', (a) => a.entity_label], ['Details', (a) => a.summary], ['Changes', (a) => a.changes ? JSON.stringify(a.changes) : '']], filterActivity(F('activity')), el.dataset.fmt);
 
 // ---------------------------------------------------------------- data quality & import
 function pageQuality() {

@@ -45,7 +45,7 @@ function shell(inner) {
     <div class="main">
       <header class="top"><button class="btn menu-btn" data-act="menu" aria-label="Menu">${ICON.menu}</button>
         <div class="search" role="search">${ICON.search}<input id="gsearch" type="search" placeholder="Search any driver: name, Driver ID or mobile number" autocomplete="off" aria-label="Search drivers"><div class="search-drop hidden" id="gdrop"></div></div>
-        <div class="top-right"><span class="small muted who-name">${esc(S.me.full_name)} · ${esc(ROLE[S.me.role])}</span></div></header>
+        <div class="top-right">${S.refreshing ? '<span class="upd-pill" id="upd-pill">Updating…</span>' : ''}<span class="small muted who-name">${esc(S.me.full_name)} · ${esc(ROLE[S.me.role])}</span></div></header>
       ${dueStrip()}<main class="content" id="page">${inner}</main>
     </div></div>`;
 }
@@ -116,6 +116,8 @@ document.addEventListener('input', (e) => {
   if (el.type === 'search' || el.type === 'text') ftimer = setTimeout(go, 160); else go();
 });
 document.addEventListener('change', (e) => {
+  const ps = e.target.closest('select[data-ps]');
+  if (ps) { const st = S.ui[ps.dataset.ps]; if (st) { st.ps = Number(ps.value); st.page = 0; (S.redraw || render)(); } return; }
   const el = e.target.closest('select[data-f], input[type=date][data-f]');
   if (!el || !S.page) return;
   F(S.page)[el.dataset.f] = el.value;
@@ -208,6 +210,8 @@ function setupPage() {
 // ---------------------------------------------------------------- start
 async function start() {
   if (!Session.token) return loginPage();
+  // the copy on this device: show the screen at once, then bring it up to date
+  if (await restoreCache()) { S.refreshing = true; render(); refreshInBackground(); return; }
   $('#root').innerHTML = '<div class="loading"><div><div class="spin"></div>Loading drivers…</div></div>';
   try { await loadCore(); } catch (e) {
     if (e.code === 'auth') return; // the sign-in page is already shown
@@ -217,10 +221,28 @@ async function start() {
   render();
 }
 
+async function refreshInBackground() {
+  S.refreshing = true;
+  try { await loadCore(); } catch (e) {
+    S.refreshing = false;
+    if (e.code === 'auth') return; // the sign-in page is already shown
+    $('#upd-pill')?.remove();
+    toast('Showing the copy saved on this device. Could not get the latest data: ' + errMsg(e), 'err');
+    return;
+  }
+  S.refreshing = false;
+  const show = () => {
+    if (!S.me) return;
+    if (modalStack.length) { setTimeout(show, 1500); return; } // a form is open: wait until it is closed
+    render();
+  };
+  show();
+}
+
 // ---------------------------------------------------------------- automatic updates
 // The version of this copy of the app. When a new version is published, change it here,
 // in version.json and in every ?v= in index.html, all to the same value.
-const APP_VERSION = '2026-12-23.5';
+const APP_VERSION = '2026-12-23.6';
 const UPDATE_KEY = 'jdms_update_try';
 let updateTimer = null;
 let updateNoted = false;

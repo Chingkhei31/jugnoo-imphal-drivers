@@ -1,7 +1,9 @@
 /* Jugnoo Imphal – Driver Management System
    api.js: talks to the private Google Apps Script backend (Google Sheets + Drive).
-   Only the staff member's own sign-in session is kept in this browser; all
-   records and files stay in Google Drive. */
+   The database is the Google Sheet. This browser keeps the sign-in session and,
+   so the app opens quickly, a copy of the last lists it received (DataCache).
+   The copy is only for showing the screen at once; it is refreshed from the
+   backend straight away and deleted when the staff member signs out. */
 'use strict';
 
 const SESSION_KEY = 'jdms_session_v1';
@@ -12,7 +14,42 @@ const READ_ACTIONS = new Set(['ping', 'whoami', 'bootstrap', 'activity', 'driver
 const Session = {
   token: null,
   load() { try { this.token = localStorage.getItem(SESSION_KEY); } catch (_) { this.token = null; } return this.token; },
-  save(t) { this.token = t || null; try { if (t) localStorage.setItem(SESSION_KEY, t); else localStorage.removeItem(SESSION_KEY); } catch (_) { /* private mode */ } }
+  save(t) {
+    this.token = t || null;
+    try { if (t) localStorage.setItem(SESSION_KEY, t); else localStorage.removeItem(SESSION_KEY); } catch (_) { /* private mode */ }
+    if (!t) DataCache.clear(); // signed out or sign-in expired: no copy of the data stays on this device
+  },
+  tag() { return this.token ? this.token.slice(-16) : ''; } // which sign-in a saved copy belongs to
+};
+
+// The copy of the lists on this device (IndexedDB). Any failure just means "no copy".
+const DataCache = {
+  db: null,
+  open() {
+    if (!this.db) {
+      this.db = new Promise((res, rej) => {
+        try {
+          const r = indexedDB.open('jdms-data', 1);
+          r.onupgradeneeded = () => r.result.createObjectStore('kv');
+          r.onsuccess = () => res(r.result);
+          r.onerror = () => rej(r.error);
+        } catch (e) { rej(e); }
+      });
+      this.db.catch(() => { this.db = null; });
+    }
+    return this.db;
+  },
+  async run(mode, fn) {
+    const db = await this.open();
+    return new Promise((res, rej) => {
+      const t = db.transaction('kv', mode), req = fn(t.objectStore('kv'));
+      t.oncomplete = () => res(req ? req.result : undefined);
+      t.onerror = t.onabort = () => rej(t.error);
+    });
+  },
+  async get() { try { return await this.run('readonly', (s) => s.get('core')); } catch (_) { return null; } },
+  async put(v) { try { await this.run('readwrite', (s) => s.put(v, 'core')); } catch (_) { /* full or private mode */ } },
+  async clear() { try { await this.run('readwrite', (s) => s.clear()); } catch (_) { /* nothing saved */ } }
 };
 
 let onSignedOut = null; // set by main.js: shows the sign-in page
