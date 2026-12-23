@@ -33,6 +33,9 @@ const VEH_MODEL = 'mp-0.10.21-mnv3s-v1'; // saved with every vehicle fingerprint
 const VEH_TYPES = ['car', 'truck', 'bus', 'motorcycle', 'bicycle'];
 const VEH_TWO = { motorcycle: 1, bicycle: 1 };
 const VS_SHOW_MIN = 35; // visual similarity (%) below which a vehicle is not shown
+// the look check (MediaPipe) needs WebGL graphics; number plate reading does not
+const VS_GL = (() => { try { const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(1, 1) : document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (_) { return false; } })();
+const VS_NOGL = 'This browser cannot run the vehicle look check (it needs WebGL graphics, which is switched off or missing here). Number plate search still works. Stored vehicle photos will be prepared when an Admin or Manager opens this page on a phone or computer that has it.';
 const VS_TOOL_ERR = 'Could not load the vehicle search tools. Check the internet connection and try again.';
 // Indian state / union territory codes at the start of a registration number
 const VS_STATES = 'AN AP AR AS BR CH CG DD DL DN GA GJ HP HR JH JK KA KL LA LD MH ML MN MP MZ NL OD OR PB PY RJ SK TN TR TS UK UP WB'.split(' ');
@@ -191,19 +194,22 @@ function vsIndian(t) {
 }
 // plate candidates from OCR text: Indian numbers first, then other letter+digit words
 function vsPlatesFrom(texts) {
-  const words = [];
-  texts.forEach((t) => {
-    const ws = String(t || '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
-    words.push(...ws);
+  const words = [], single = new Set();
+  const toks = texts.map((t) => String(t || '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean));
+  toks.forEach((ws) => {
+    ws.forEach((w) => { words.push(w); single.add(w); });
     for (let i = 0; i + 1 < ws.length; i++) words.push(ws[i] + ws[i + 1]); // two-line plates
     words.push(ws.join(''));
   });
   const found = [];
   words.forEach((w) => vsIndian(w).forEach((p) => found.push(p)));
-  words.forEach((w) => { if (w.length >= 5 && w.length <= 11 && /[A-Z]/.test(w) && /\d.*\d/.test(w)) found.push(w); });
-  // a short reading inside a fuller one (346AL inside RK346AL) gives way to the fuller one
+  // other letter+digit words: the one read as its own word in the most readings first
+  const seen = (w) => toks.filter((ws) => ws.includes(w)).length;
+  const plain = [...new Set(words.filter((w) => w.length >= 5 && w.length <= 11 && /[A-Z]/.test(w) && /\d.*\d/.test(w)))];
+  plain.map((w, i) => ({ w, i, n: seen(w) })).sort((x, y) => y.n - x.n || x.i - y.i).forEach((x) => found.push(x.w));
+  // a short reading inside a fuller single word read as often (346AL inside RK346AL) gives way to the fuller one
   const uniq = [...new Set(found)];
-  const fuller = uniq.map((a) => uniq.find((b) => b !== a && b.length <= 10 && b.length >= a.length + 2 && b.includes(a)) || a);
+  const fuller = uniq.map((x) => uniq.find((y) => y !== x && single.has(y) && y.length <= 10 && y.length >= x.length + 2 && y.includes(x) && seen(y) >= seen(x)) || x);
   return [...new Set(fuller)].slice(0, 6);
 }
 async function vsOcr(c, psm, whitelist) {
@@ -298,7 +304,7 @@ async function vsIndexOne(p) {
   }
 }
 async function buildVehicleIndex() {
-  if (VX.building || !VX.index || !VX.index.pending.length) return;
+  if (VX.building || !VX.index || !VX.index.pending.length || !VS_GL) return;
   VX.building = true; VX.built = 0; VX.toBuild = VX.index.pending.length; VX.buildErr = '';
   drawVehIndex();
   const todo = VX.index.pending.slice(), batch = [];
@@ -311,11 +317,12 @@ async function buildVehicleIndex() {
       VX.index.items.push({ f: it.file_id, d: it._d, e: vsInt8(it._look.e), c: it._look.col.map((x) => Math.round(x * 255) / 255), t: it.vtype, p: it.plate_read });
     });
   };
+  let failed = 0, done = 0;
   try {
     for (const p of todo) {
       if (S.page !== 'vehicle-search') break; // left the page: the rest is done next time
       const it = await vsIndexOne(p);
-      if (it) batch.push(it);
+      if (it) { batch.push(it); done++; } else if (++failed >= 3 && !done) throw new Error('Vehicle photos could not be prepared on this device. Try again, or open this page on another phone or computer.');
       VX.built++;
       if (batch.length >= 10) await flush();
       drawVehIndex();
@@ -380,7 +387,8 @@ function drawVehIndex() {
       <div><b class="mono">${num(reads)}</b><span>photos with a number read</span></div></div>
     ${VX.building ? `<div class="ps-prog"><div class="small">Preparing vehicle photos on this device: ${num(VX.built)} of ${num(VX.toBuild)}…</div><div class="bar"><span style="width:${VX.toBuild ? (VX.built / VX.toBuild) * 100 : 0}%;background:var(--brand)"></span></div><div class="small muted">Keep this page open. You can already search.</div></div>` : ''}
     ${VX.buildErr ? `<div class="err" style="margin-top:8px">${esc(VX.buildErr)} <button type="button" class="btn sm" data-act="vs-retry">Try again</button></div>` : ''}
-    ${!VX.building && ix.pending.length && !VX.buildErr ? `<button type="button" class="btn sm" data-act="vs-retry" style="margin-top:8px">Prepare the ${num(ix.pending.length)} waiting photos</button>` : ''}
+    ${!VS_GL ? `<div class="note" style="margin-top:8px">${esc(VS_NOGL)}</div>` : ''}
+    ${VS_GL && !VX.building && ix.pending.length && !VX.buildErr ? `<button type="button" class="btn sm" data-act="vs-retry" style="margin-top:8px">Prepare the ${num(ix.pending.length)} waiting photos</button>` : ''}
     <p class="small muted" style="margin:10px 0 0">New vehicle photos are prepared the next time an Admin or Manager opens this page. Numbers read from photos are only used for searching; driver records are not changed.</p>`;
 }
 ACT['vs-retry'] = async () => {
@@ -393,11 +401,11 @@ ACT['vs-retry'] = async () => {
 async function vsSearchPhoto(file) {
   Object.assign(VX, { q: null, plateRes: null, visRes: null, err: '', draw: false, plateBox: null, plates: [], plate: '', readNote: '' });
   const pf = $('#vs-plate'); if (pf) pf.value = ''; // a new photo starts a new search
-  VX.busy = (VX.mp ? '' : 'Getting the vehicle search tools ready (first time only, about 15 MB)… ') + 'Looking at the vehicle…';
+  VX.busy = VS_GL ? (VX.mp ? '' : 'Getting the vehicle search tools ready (first time only, about 15 MB)… ') + 'Looking at the vehicle…' : 'Reading the number plate…';
   drawVehQuery(); drawVehPlates(); drawVehResults();
   try {
     const pic = await vsPicture(file);
-    const look = await vsLook(pic);
+    const look = VS_GL ? await vsLook(pic) : { v: null, e: null, col: null };
     VX.q = { pic, url: pic.toDataURL('image/jpeg', 0.85), look };
     if (!VX.index) await (VX.loading || loadVehicleIndex());
     vsRunVisual();
@@ -423,7 +431,7 @@ function vsRunPlate(log, typed) {
 }
 function vsRunVisual() {
   const q = VX.q;
-  if (!q || !VX.index) { VX.visRes = null; return; }
+  if (!q || !VX.index || !q.look.e) { VX.visRes = null; return; }
   const qe = vsInt8(q.look.e), qt = q.look.v ? q.look.v.type : '';
   const best = new Map();
   VX.index.items.forEach((it) => {
@@ -479,7 +487,7 @@ function drawVehQuery() {
   const W = q.pic.width, H = q.pic.height, v = q.look.v, pb = VX.plateBox;
   const pct = (b) => `left:${(b.x / W) * 100}%;top:${(b.y / H) * 100}%;width:${(b.w / W) * 100}%;height:${(b.h / H) * 100}%`;
   el.innerHTML = `<div class="ps-frame vs-frame ${VX.draw ? 'drawing' : ''}"><img src="${q.url}" alt="Vehicle photo being searched" draggable="false">
-    ${v ? `<span class="vs-vbox${v.y / H < 0.08 ? ' in' : ''}" style="${pct(v)}"><span>${esc(vsTypeName(v.type))} · ${esc(vsColourName(q.look.col))}</span></span>` : ''}
+    ${v ? `<span class="vs-vbox${v.y / H < 0.08 ? ' in' : ''}" style="${pct(v)}"><span>${esc(vsTypeName(v.type))}${q.look.col ? ' · ' + esc(vsColourName(q.look.col)) : ''}</span></span>` : ''}
     ${pb ? `<span class="vs-pbox" style="${pct(pb)}"></span>` : ''}<span class="vs-mark"></span></div>
     ${VX.draw ? '<div class="vs-hint">Drag a box around the number plate</div>' : ''}`;
   vsBindDraw(el.querySelector('.vs-frame'));
@@ -524,6 +532,7 @@ function drawVehResults() {
     ${pr.length ? `<div class="ps-results">${pr.map((r, i) => vsCard(r, 'plate', i)).join('')}</div>` : `<div class="note">${VX.plate ? 'No driver has this number or a close one in the database or in their vehicle photos.' : 'No number to search yet.'} Many drivers have no registration number recorded yet, so also check the similar vehicles below.</div>`}
     ${VX.visRes ? `<div class="sec-title"><h2>Visually similar vehicles</h2></div>
     ${vr.length ? `<div class="ps-results">${vr.map((r) => vsCard(r, 'visual', VX.visRes.indexOf(r))).join('')}</div>` : `<div class="note">No ${VX.visRes.length ? 'other ' : ''}stored vehicle photo looks similar enough${VX.index && VX.index.pending.length ? ` (${num(VX.index.pending.length)} photos are still being prepared)` : ''}.</div>`}` : ''}
+    ${!VS_GL && VX.q ? `<div class="note" style="margin-top:12px">${esc(VS_NOGL)}</div>` : ''}
     <p class="small muted">Similar-looking vehicles are often a different vehicle of the same model and colour. Results are not saved.</p>`;
   thumbsOnScreen(el);
 }
