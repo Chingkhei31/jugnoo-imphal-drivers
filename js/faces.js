@@ -137,8 +137,9 @@ async function buildFaceIndex() {
 
 // ---------------------------------------------------------------- page
 function pagePhotoSearchReal() {
-  if (!isManager()) return `<div class="ph"><div><h1>Photo search</h1></div></div><div class="note">Photo search is only for Admins and Managers.</div>`;
-  return `<div class="ph"><div><h1>Photo search</h1><p>Find possible matches among driver profile photos</p></div></div>
+  if (!isManager()) return `<div class="ph"><div><h1>Driver photo search</h1></div></div><div class="note">Driver photo search is only for Admins and Managers.</div>`;
+  return `<div class="ph"><div><h1>Driver photo search</h1><p>Find possible matches among driver profile photos</p></div></div>
+  ${photoTabs('face')}
   <div class="banner amber ps-warn"><b>Possible matches only.</b> A photo match is never proof of identity: always check the person's driving licence, Aadhaar or RC before you act. Every search is recorded in Staff activity.</div>
   <div class="grid g2 ps-top">
     <div class="card"><div class="card-h"><h2>Photo to search</h2></div><div class="card-b">

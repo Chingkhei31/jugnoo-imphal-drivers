@@ -443,3 +443,21 @@ a.dname:hover{text-decoration:underline}
   .ps-stats b{font-size:19px}
   .ps-btns{display:flex}.ps-btns .btn{flex:1;justify-content:center}
 }
+/* Vehicle photo search */
+.ps-tabs{margin:-4px 0 12px}.ps-tabs .chip svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;vertical-align:-2px}
+.vs-frame{touch-action:auto;user-select:none;-webkit-user-select:none}
+.vs-frame.drawing{cursor:crosshair;touch-action:none}
+.vs-frame img{pointer-events:none}
+.vs-vbox{position:absolute;border:2px dashed rgba(255,255,255,.9);border-radius:6px;box-shadow:0 0 0 1px rgba(0,0,0,.4);pointer-events:none}
+.vs-vbox span{position:absolute;left:-2px;top:-22px;background:rgba(21,24,30,.85);color:#fff;font:600 12px/20px inherit;padding:0 6px;border-radius:5px;white-space:nowrap}
+.vs-pbox,.vs-mark{position:absolute;border:2px solid var(--brand);background:rgba(245,166,35,.18);border-radius:3px;pointer-events:none}
+.vs-mark{display:none}
+.vs-hint{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);background:rgba(21,24,30,.85);color:#fff;font-size:13px;padding:4px 10px;border-radius:999px;pointer-events:none}
+.ps-pic{position:relative}
+.vs-plate-row{display:flex;gap:8px;margin-top:6px}.vs-plate-row input{flex:1;min-width:0;height:42px;font-size:18px;letter-spacing:.06em;text-transform:uppercase;padding:0 12px;border:1px solid var(--line);border-radius:9px}
+#vs-cat{display:block;width:100%;margin-top:6px;height:38px;border:1px solid var(--line);border-radius:9px;padding:0 8px;background:#fff;font:inherit}
+.ps-pair .pimg.empty{color:var(--muted)}.ps-pair .pimg.empty svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.6}
+@media (max-width:640px){.vs-plate-row{flex-direction:column}.vs-plate-row .btn{width:100%}}
+.vs-vbox.in span{top:4px;left:4px}
+.ps-btns{display:flex;flex-wrap:wrap;gap:8px}
+@media (max-width:640px){.ps-btns .btn{flex:1 1 auto;min-width:0;padding-left:10px;padding-right:10px}#vs-draw-btn{flex-basis:100%}.vs-plate-row input{flex:none}}

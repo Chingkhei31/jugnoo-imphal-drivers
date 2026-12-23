@@ -21,7 +21,8 @@ const NAV = [
   { r: 'drivers', label: 'Driver database', icon: 'users', count: () => S.drivers.length },
   ...CAT_ORDER.map((c) => ({ r: 'drivers', cat: c, label: CAT[c], sub: true, count: () => S.drivers.filter((d) => hasCat(d, c)).length })),
   { r: 'joining', label: 'Office Visit Register', icon: 'join', count: () => S.joining.filter((j) => JOIN_OPEN.includes(j.joining_status)).length },
-  { r: 'photo-search', label: 'Photo search', icon: 'camera', show: () => photoSearchAllowed() },
+  { r: 'photo-search', label: 'Driver photo search', icon: 'camera', show: () => photoSearchAllowed() },
+  { r: 'vehicle-search', label: 'Vehicle photo search', icon: 'car', show: () => photoSearchAllowed() },
   { sec: 'Bans' },
   { r: 'bans', label: 'Ban management', icon: 'ban', count: () => S.bans.filter((b) => b.effective_status === 'pending_verification' || b.unban_due).length, alert: true },
   { r: 'unbans', label: 'Unban', icon: 'unban', count: () => S.unbans.filter((u) => u.approval_status === 'pending').length, alert: true },
@@ -70,7 +71,8 @@ const PAGES = {
   activity: { html: pageActivity, after: afterActivity },
   quality: { html: pageQuality, after: afterQuality },
   staff: { html: pageStaff },
-  'photo-search': { html: pagePhotoSearch, after: afterPhotoSearch }
+  'photo-search': { html: () => PHOTO_PAGE.html(), after: () => PHOTO_PAGE.after() },
+  'vehicle-search': { html: () => VEHICLE_PAGE.html(), after: () => VEHICLE_PAGE.after() }
 };
 
 let lastHash = null;
@@ -245,7 +247,7 @@ async function refreshInBackground() {
 // ---------------------------------------------------------------- automatic updates
 // The version of this copy of the app. When a new version is published, change it here,
 // in version.json and in every ?v= in index.html, all to the same value.
-const APP_VERSION = '2026-12-24.1';
+const APP_VERSION = '2026-12-24.2';
 const UPDATE_KEY = 'jdms_update_try';
 let updateTimer = null;
 let updateNoted = false;

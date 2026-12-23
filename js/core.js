@@ -74,7 +74,8 @@ const ACTION_LABEL = {
   'file.uploaded': 'Document uploaded', 'file.removed': 'Document removed',
   'photo.driver': 'Driver photo', 'photo.vehicle': 'Vehicle photo', 'photo.optimised': 'Photo copies created',
   'vehicle_model.added': 'Vehicle model added', 'vehicle_model.updated': 'Vehicle model changed',
-  'face.search': 'Photo search', 'face.confirmed': 'Identity confirmed (photo search)', 'face.index_updated': 'Photo search prepared'
+  'face.search': 'Driver photo search', 'face.confirmed': 'Identity confirmed (photo search)', 'face.index_updated': 'Driver photo search prepared',
+  'vehicle.search': 'Vehicle photo search', 'vehicle.confirmed': 'Vehicle confirmed (vehicle search)', 'vehicle.index_updated': 'Vehicle photo search prepared'
 };
 
 // ---------------------------------------------------------------- helpers

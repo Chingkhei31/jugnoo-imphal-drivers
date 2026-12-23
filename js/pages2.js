@@ -57,7 +57,7 @@ const ACTION_GROUPS = [
   ['driver.created', 'Driver added'], ['driver.updated', 'Driver information edited'], ['photo.driver', 'Driver photo updated'], ['photo.vehicle', 'Vehicle photo updated'],
   ['driver.verification_', 'Verification status changed'], ['ban.created', 'Ban applied'], ['unban|ban.unbanned', 'Unban processed'], ['joining.', 'Office visit record updated'],
   ['driver.', 'All driver changes'], ['driver.verification_verified', 'Driver verified'], ['driver.whatsapp_added', 'Added to WhatsApp'],
-  ['ban.', 'Bans'], ['evidence.', 'Evidence'], ['file.', 'Documents'], ['photo.', 'Photos'], ['unban.', 'Unbans'], ['staff.', 'Staff'], ['settings.', 'Settings'], ['vehicle_model.', 'Vehicle models'], ['import.', 'Imports'], ['face.', 'Photo search']
+  ['ban.', 'Bans'], ['evidence.', 'Evidence'], ['file.', 'Documents'], ['photo.', 'Photos'], ['unban.', 'Unbans'], ['staff.', 'Staff'], ['settings.', 'Settings'], ['vehicle_model.', 'Vehicle models'], ['import.', 'Imports'], ['face.', 'Driver photo search'], ['vehicle.', 'Vehicle photo search']
 ];
 function pageActivity() {
   const f = F('activity');
@@ -404,20 +404,33 @@ document.addEventListener('change', async (e) => {
 });
 
 // ---------------------------------------------------------------- photo search (Admins and Managers)
-// Its code (js/faces.js) and the face tools are loaded only when this page is opened.
+// Driver photo search (js/faces.js) and vehicle photo search (js/vehicles.js) and their tools
+// are loaded only when one of these pages is opened.
 const photoSearchAllowed = () => isManager();
-let facesScript = null;
-function pagePhotoSearch() {
-  if (!photoSearchAllowed()) return '<div class="ph"><div><h1>Photo search</h1></div></div><div class="note">Photo search is only for Admins and Managers.</div>';
-  return window.DMSFaces ? DMSFaces.page() : '<div class="loading" style="min-height:240px"><div><div class="spin"></div>Opening photo search…</div></div>';
-}
-async function afterPhotoSearch() {
-  if (!photoSearchAllowed()) return;
-  if (window.DMSFaces) return DMSFaces.after();
-  facesScript = facesScript || new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'js/faces.js?v=' + APP_VERSION; s.onload = res; s.onerror = () => { facesScript = null; rej(new Error('load')); }; document.head.appendChild(s); });
-  try { await facesScript; } catch (_) {
-    const p = $('#page'); if (p && S.page === 'photo-search') p.innerHTML = '<div class="err">Photo search could not be opened. Check the internet connection and try again.</div>';
-    return;
+const photoTabs = (on) => `<div class="chips ps-tabs"><a class="chip ${on === 'face' ? 'on' : ''}" href="#/photo-search">${ICON.person} Driver photo</a><a class="chip ${on === 'vehicle' ? 'on' : ''}" href="#/vehicle-search">${ICON.car} Vehicle photo</a></div>`;
+const lazyScripts = {};
+function lazyScript(src) {
+  if (!lazyScripts[src]) {
+    lazyScripts[src] = new Promise((res, rej) => { const s = document.createElement('script'); s.src = src + '?v=' + APP_VERSION; s.onload = res; s.onerror = () => { delete lazyScripts[src]; rej(new Error('load')); }; document.head.appendChild(s); });
   }
-  if (S.page === 'photo-search' && !modalStack.length) render();
+  return lazyScripts[src];
 }
+function lazyPage(route, global, file, title) {
+  return {
+    html() {
+      if (!photoSearchAllowed()) return `<div class="ph"><div><h1>${esc(title)}</h1></div></div><div class="note">${esc(title)} is only for Admins and Managers.</div>`;
+      return window[global] ? window[global].page() : `<div class="loading" style="min-height:240px"><div><div class="spin"></div>Opening ${esc(title.toLowerCase())}…</div></div>`;
+    },
+    async after() {
+      if (!photoSearchAllowed()) return;
+      if (window[global]) return window[global].after();
+      try { await lazyScript(file); } catch (_) {
+        const p = $('#page'); if (p && S.page === route) p.innerHTML = `<div class="err">${esc(title)} could not be opened. Check the internet connection and try again.</div>`;
+        return;
+      }
+      if (S.page === route && !modalStack.length) render();
+    }
+  };
+}
+const PHOTO_PAGE = lazyPage('photo-search', 'DMSFaces', 'js/faces.js', 'Driver photo search');
+const VEHICLE_PAGE = lazyPage('vehicle-search', 'DMSVehicles', 'js/vehicles.js', 'Vehicle photo search');

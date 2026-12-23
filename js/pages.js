@@ -72,7 +72,7 @@ function pageDashboard() {
   const quick = [
     ['new-driver', ICON.plus, 'Add driver', 'primary'], ['new-joining', ICON.join, 'Add office visitor', ''],
     ['new-ban', ICON.ban, 'Record ban', ''], ['focus-search', ICON.search, 'Find a driver', '']
-  ].concat(typeof photoSearchAllowed === 'function' && photoSearchAllowed() ? [['go', ICON.camera, 'Photo search', '', '#/photo-search']] : []);
+  ].concat(typeof photoSearchAllowed === 'function' && photoSearchAllowed() ? [['go', ICON.camera, 'Driver photo search', '', '#/photo-search'], ['go', ICON.car, 'Vehicle photo search', '', '#/vehicle-search']] : []);
 
   return `<div class="ph"><div><h1>Dashboard</h1><p>${esc(CFG.orgName || 'Jugnoo Imphal')} driver operations · updated ${esc(fmtDateTime(S.loadedAt))}</p></div>
     <div class="actions"><button class="btn" data-act="refresh">Refresh</button></div></div>
