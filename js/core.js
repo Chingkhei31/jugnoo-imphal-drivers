@@ -27,6 +27,13 @@ const JOIN = {
 };
 const JOIN_ORDER = Object.keys(JOIN);
 const JOIN_OPEN = ['new_enquiry', 'documents_pending', 'verification_pending', 'approved', 'on_hold'];
+// Office Visit Register
+const PRIORITY = { high: ['High', 'red'], medium: ['Medium', 'amber'], low: ['Low', 'blue'] };
+const YES_NO = [['yes', 'Yes'], ['no', 'No']];
+const VISIT_RESPONSES = ['Interested, will join', 'Will come with documents', 'Thinking about it', 'Asked to call later', 'Did not pick up', 'Number not reachable', 'Not interested', 'Joined another company'];
+const visitJoined = (j) => j.joining_status === 'registered';
+const visitCount = (j) => Number(j.visit_count) || 1;
+const visitFollowUp = (j) => !visitJoined(j) && j.joining_status !== 'rejected' && (j.called !== 'yes' || j.priority === 'high');
 
 // effective ban states (see database view bans_v)
 const BAN = {
@@ -56,7 +63,7 @@ const ACTION_LABEL = {
   'driver.whatsapp_added': 'Added to WhatsApp group', 'driver.whatsapp_removed': 'WhatsApp status changed',
   'driver.activated': 'Driver set Active', 'driver.deactivated': 'Driver set Inactive', 'driver.category_changed': 'Main category changed',
   'driver.category_added': 'Service category added', 'driver.category_removed': 'Service category removed',
-  'joining.created': 'Office visit recorded', 'joining.updated': 'Joining record edited', 'joining.status_changed': 'Joining status changed',
+  'joining.created': 'Office visit recorded', 'joining.visit': 'Visited again', 'joining.updated': 'Joining record edited', 'joining.status_changed': 'Joining status changed',
   'joining.converted': 'Registered from joining', 'joining.deleted': 'Joining record deleted',
   'ban.created': 'Ban recorded', 'ban.verified': 'Ban verified', 'ban.rejected': 'Ban rejected', 'ban.cancelled': 'Ban cancelled',
   'ban.unbanned': 'Ban closed (unbanned)', 'evidence.uploaded': 'Evidence uploaded',
@@ -382,20 +389,20 @@ function sortRows(rows, cols, st) {
   });
   return keyed.map((x) => x.r);
 }
-function tableHTML(key, cols, rows, { rowAttrs, pageSize = 50, empty = 'Nothing to show.' } = {}) {
+function tableHTML(key, cols, rows, { rowAttrs, pageSize = 50, empty = 'Nothing to show.', cards = false } = {}) {
   const st = (S.ui[key] = S.ui[key] || { sort: null, dir: 'asc', page: 0 });
   const sorted = sortRows(rows, cols, st);
   const pages = Math.max(1, Math.ceil(sorted.length / pageSize));
   if (st.page >= pages) st.page = pages - 1;
   const slice = sorted.slice(st.page * pageSize, st.page * pageSize + pageSize);
   const head = cols.map((c, i) => `<th class="${c.nosort ? 'nosort' : ''}" ${c.nosort ? '' : `data-act="sort" data-t="${key}" data-i="${i}"`}>${esc(c.label)}${st.sort === i ? `<span class="arr">${st.dir === 'asc' ? '▲' : '▼'}</span>` : ''}</th>`).join('');
-  const body = slice.length ? slice.map((r) => `<tr ${rowAttrs ? rowAttrs(r) : ''}>${cols.map((c) => `<td class="${c.cls || ''}">${c.get(r) ?? ''}</td>`).join('')}</tr>`).join('')
+  const body = slice.length ? slice.map((r) => `<tr ${rowAttrs ? rowAttrs(r) : ''}>${cols.map((c) => `<td class="${c.cls || ''}"${cards ? ` data-label="${esc(c.label)}"` : ''}>${c.get(r) ?? ''}</td>`).join('')}</tr>`).join('')
     : `<tr><td colspan="${cols.length}"><div class="empty">${esc(empty)}</div></td></tr>`;
   const from = sorted.length ? st.page * pageSize + 1 : 0;
   const foot = `<div class="t-foot"><span>Showing ${num(from)}–${num(Math.min(sorted.length, (st.page + 1) * pageSize))} of ${num(sorted.length)}</span>
     ${pages > 1 ? `<span class="actions"><button class="btn sm" data-act="page" data-t="${key}" data-d="-1" ${st.page === 0 ? 'disabled' : ''}>‹ Previous</button>
     <span>Page ${st.page + 1} of ${pages}</span><button class="btn sm" data-act="page" data-t="${key}" data-d="1" ${st.page >= pages - 1 ? 'disabled' : ''}>Next ›</button></span>` : ''}</div>`;
-  return `<div class="tbl-wrap"><table class="t"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${foot}`;
+  return `<div class="tbl-wrap"><table class="t${cards ? ' t-cards' : ''}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${foot}`;
 }
 
 // ---------------------------------------------------------------- export

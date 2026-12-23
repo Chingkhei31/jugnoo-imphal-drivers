@@ -342,62 +342,91 @@ ACT['drive-folder'] = async (el) => {
 ACT.ban = (el) => banDetail(el.dataset.id);
 ACT.joining = (el) => { const j = S.joining.find((x) => x.id === el.dataset.id); if (j) joiningDetail(j); };
 
-// ---------------------------------------------------------------- joining register
+// ---------------------------------------------------------------- office visit register
+// One record per person. Older links from the dashboard (?st=…) still work as a removable filter.
+const visitLast = (j) => j.visit_date || dateOfTs(j.created_at) || '';
 function filterJoining(f, cat) {
   const today = todayIST();
-  return S.joining.filter((j) => {
+  cat = f.cat || cat;
+  const rows = S.joining.filter((j) => {
     if (cat === 'none' ? j.category : cat && j.category !== cat) return false;
     if (f.st === 'open') { if (!JOIN_OPEN.includes(j.joining_status)) return false; }
     else if (f.st === 'followup') { if (!(j.follow_up_date && j.follow_up_date <= today && JOIN_OPEN.includes(j.joining_status))) return false; }
     else if (f.st && j.joining_status !== f.st) return false;
-    if (f.staff && j.handled_by !== f.staff) return false;
-    if ((f.from || f.to) && !inRange(j.visit_date, f.from, f.to)) return false;
-    if (f.dl && j.dl_status !== f.dl) return false;
-    return searchHit(f.q, j.full_name, j.mobile, j.driver_uid, j.vehicle_reg_no, j.address);
+    if (f.pri && (f.pri === 'none' ? j.priority : j.priority !== f.pri)) return false;
+    if (f.joined && (f.joined === 'yes') !== visitJoined(j)) return false;
+    if (f.called && (f.called === 'yes' ? j.called !== 'yes' : j.called === 'yes')) return false;
+    if (f.follow && !visitFollowUp(j)) return false;
+    return searchHit(f.q, j.full_name, j.mobile, j.driver_uid);
   });
+  // latest office visit first
+  return rows.map((j) => [visitLast(j), j]).sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : b[1].serial_no - a[1].serial_no)).map((x) => x[1]);
 }
 function pageJoining(cat) {
   const f = F('joining');
-  const pool = S.joining.filter((j) => cat === 'none' ? !j.category : !cat || j.category === cat);
-  const stCount = (s) => pool.filter((j) => j.joining_status === s).length;
-  S.redraw = () => { const el = $('#join-table'); if (el) el.innerHTML = joiningTable(cat); };
-  const catCount = (k) => S.joining.filter((j) => j.category === k).length;
-  const noCat = S.joining.filter((j) => !j.category).length;
-  return `<div class="ph"><div><h1>${cat && cat !== 'none' ? esc(CAT[cat]) + ' joining' : 'Office visits & joining'}</h1><p>People who came to the office interested in joining Jugnoo. Registered drivers are in the driver database.</p></div>
-    <div class="actions">${exportButtons('export-joining')}<button class="btn primary" data-act="new-joining">${ICON.plus} New office visit</button></div></div>
-  <div class="chips"><a class="chip ${!cat ? 'on' : ''}" href="#/joining">All <span class="n">${num(S.joining.length)}</span></a>${CAT_ORDER.map((k) => `<a class="chip ${cat === k ? 'on' : ''}" href="#/joining/${CAT_SLUG[k]}">${esc(CAT[k])} Joining <span class="n">${num(catCount(k))}</span></a>`).join('')}${noCat ? `<a class="chip ${cat === 'none' ? 'on' : ''}" href="#/joining/none">No category <span class="n">${noCat}</span></a>` : ''}</div>
-  <div class="tabs"><button class="${!f.st ? 'on' : ''}" data-act="set-f" data-k="st" data-v="">All<span class="n">${pool.length}</span></button><button class="${f.st === 'open' ? 'on' : ''}" data-act="set-f" data-k="st" data-v="open">Open<span class="n">${pool.filter((j) => JOIN_OPEN.includes(j.joining_status)).length}</span></button>
-    ${JOIN_ORDER.map((s) => `<button class="${f.st === s ? 'on' : ''}" data-act="set-f" data-k="st" data-v="${s}">${esc(JOIN[s][0])}<span class="n">${stCount(s)}</span></button>`).join('')}
-    <button class="${f.st === 'followup' ? 'on' : ''}" data-act="set-f" data-k="st" data-v="followup">Follow-up due</button></div>
-  <div class="filters"><input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search name, mobile, Driver ID, vehicle no., address" aria-label="Search joining">
-    ${staffSelect('staff', f.staff, 'Handled by: anyone')}${optSel('dl', f.dl, DL_STATUS.map((x) => [x, x]), 'Licence: any')}${dateRange(f, 'Visit date')}${clearBtn(f)}</div>
-  <div id="join-table">${joiningTable(cat)}</div>`;
+  if (cat && S.ui.joinRouteCat !== cat) { f.cat = cat; } // #/joining/<category> opens with that category chosen
+  S.ui.joinRouteCat = cat;
+  S.redraw = () => { const el = $('#join-table'); if (el) el.innerHTML = joiningTable(); };
+  const all = S.joining, joined = all.filter(visitJoined).length;
+  const on = (k) => (k === 'all' ? !f.joined && !f.follow : k === 'follow' ? !!f.follow : !f.follow && f.joined === k) ? 'on' : '';
+  const card = (k, label, n, col, hint) => `<button type="button" class="stat ${on(k)}" data-act="visit-card" data-v="${k}" title="${esc(hint)}"><div class="lbl"><span class="dot" style="background:${col}"></span>${esc(label)}</div><div class="num">${num(n)}</div></button>`;
+  const noCat = all.some((j) => !j.category);
+  const stChip = f.st ? `<span class="chip on">Status: ${esc(f.st === 'open' ? 'Open' : f.st === 'followup' ? 'Follow-up date due' : (JOIN[f.st] || [f.st])[0])} <button type="button" class="x" data-act="set-f" data-k="st" data-v="" aria-label="Remove status filter">×</button></span>` : '';
+  return `<div class="ph"><div><h1>Office Visit Register</h1><p>One record per person who visits the office. A repeat visit updates the same record.</p></div>
+    <div class="actions">${exportButtons('export-joining')}<button class="btn primary" data-act="new-joining">${ICON.plus} Add visitor</button></div></div>
+  <div class="stats visit-stats">
+    ${card('all', 'Total Visitors', all.length, 'var(--blue)', 'Everyone in the register')}
+    ${card('no', 'Not Joined', all.length - joined, 'var(--amber)', 'Joined now = No')}
+    ${card('yes', 'Joined', joined, 'var(--green)', 'Joined now = Yes')}
+    ${card('follow', 'Follow-up Required', all.filter(visitFollowUp).length, 'var(--red)', 'Not joined, and not called yet or High priority')}
+  </div>
+  <div class="filters"><input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search name, phone or Driver ID" aria-label="Search visitors">
+    ${optSel('cat', f.cat, catOptions().concat(noCat ? [['none', 'No category']] : []), 'All categories')}
+    ${optSel('pri', f.pri, Object.entries(PRIORITY).map(([k, v]) => [k, v[0] + ' priority']).concat([['none', 'Priority not set']]), 'Any priority')}
+    ${optSel('joined', f.joined, [['no', 'Not joined'], ['yes', 'Joined']], 'Joined / not joined')}
+    ${optSel('called', f.called, [['yes', 'Called'], ['no', 'Not called']], 'Called / not called')}
+    ${stChip}${f.follow ? '<span class="chip on">Follow-up required <button type="button" class="x" data-act="set-f" data-k="follow" data-v="" aria-label="Remove follow-up filter">×</button></span>' : ''}${clearBtn(f)}</div>
+  <div id="join-table">${joiningTable()}</div>`;
 }
-function joiningTable(cat) {
-  const rows = filterJoining(F('joining'), cat);
-  return tableHTML('joining' + (cat || ''), [
-    { label: 'S.No', get: (j) => `<span class="mono muted">${j.serial_no}</span>`, sort: (j) => j.serial_no },
-    { label: 'Name', cls: 'name', get: (j) => `<b>${esc(j.full_name)}</b><small>${esc(j.mobile || 'No mobile')}${j.driver_uid ? ' · ID ' + esc(j.driver_uid) : ''}</small>`, sort: (j) => norm(j.full_name) },
+const yn = (v) => v === 'yes' ? '<span class="pill green">Yes</span>' : v === 'no' ? '<span class="pill outline">No</span>' : '<span class="muted small">—</span>';
+const priPill = (p) => PRIORITY[p] ? `<span class="pill ${PRIORITY[p][1]}">${PRIORITY[p][0]}</span>` : '<span class="muted small">—</span>';
+function joiningTable() {
+  const rows = filterJoining(F('joining'));
+  return tableHTML('visits', [
+    { label: 'Name', cls: 'name', get: (j) => `<b>${esc(j.full_name)}</b>`, sort: (j) => norm(j.full_name) },
+    { label: 'Driver ID', get: (j) => j.driver_uid ? `<span class="mono">${esc(j.driver_uid)}</span>` : '<span class="muted small">—</span>', sort: (j) => j.driver_uid },
+    { label: 'Phone', get: (j) => j.mobile ? `<span class="mono">${esc(j.mobile)}</span>` : '<span class="muted small">—</span>', sort: (j) => j.mobile },
     { label: 'Category', get: (j) => j.category ? catPill(j.category) : '<span class="muted small">—</span>', sort: (j) => j.category },
-    { label: 'Visit date', get: (j) => esc(fmtDate(j.visit_date) || j.visit_date_text || ''), sort: (j) => j.visit_date },
-    { label: 'Vehicle no.', get: (j) => esc(j.vehicle_reg_no || ''), sort: (j) => j.vehicle_reg_no },
-    { label: 'Licence', get: (j) => esc(j.dl_status || ''), sort: (j) => j.dl_status },
-    { label: 'Documents', get: (j) => j.documents_submitted?.length ? `<span title="${esc(j.documents_submitted.join(', '))}">${j.documents_submitted.length} submitted</span>` : '', sort: (j) => (j.documents_submitted || []).length },
-    { label: 'Status', get: (j) => joinPill(j.joining_status) + (j.converted_driver_id ? '' : j.matching_driver_id ? '<small class="muted" style="display:block">mobile matches a driver</small>' : ''), sort: (j) => JOIN_ORDER.indexOf(j.joining_status) },
-    { label: 'Handled by', get: (j) => esc(j.handled_by_name || ''), sort: (j) => j.handled_by_name },
-    { label: 'Remarks / follow-up', cls: 'wrap', get: (j) => `<span class="small">${esc((j.remarks || '').slice(0, 140))}${(j.remarks || '').length > 140 ? '…' : ''}</span>${j.follow_up_date ? `<small style="display:block;color:${j.follow_up_date <= todayIST() ? 'var(--red)' : 'var(--muted)'}">Follow up ${esc(fmtDate(j.follow_up_date))}</small>` : ''}`, nosort: true }
-  ], rows, { rowAttrs: (j) => `class="click" data-act="joining" data-id="${j.id}"`, empty: 'No joining records match these filters.' });
+    { label: 'Visit Date', get: (j) => esc(fmtDate(j.visit_date) || j.visit_date_text || '') || '<span class="muted small">—</span>', sort: (j) => visitLast(j) },
+    { label: 'Visits', get: (j) => `<b class="mono">${visitCount(j)}</b>`, sort: (j) => visitCount(j) },
+    { label: 'Priority', get: (j) => priPill(j.priority), sort: (j) => ({ high: 1, medium: 2, low: 3 })[j.priority] },
+    { label: 'Called', get: (j) => yn(j.called), sort: (j) => j.called },
+    { label: 'Response', cls: 'wrap', get: (j) => j.response ? `<span class="small">${esc(j.response)}</span>` : '<span class="muted small">—</span>', sort: (j) => j.response },
+    { label: 'Joined', get: (j) => visitJoined(j) ? '<span class="pill green">Yes</span>' : '<span class="pill amber">No</span>', sort: (j) => (visitJoined(j) ? 1 : 2) },
+    { label: 'Action', cls: 'act', nosort: true, get: (j) => `<button type="button" class="btn sm" data-act="joining" data-id="${j.id}">${ICON.edit} View / Edit</button>` }
+  ], rows, { rowAttrs: (j) => `class="click" data-act="joining" data-id="${j.id}"`, empty: 'No visitors match these filters.', cards: true });
 }
-ACT['new-joining'] = () => joiningForm({}, S.route.cat && S.route.cat !== 'none' ? { category: S.route.cat } : {});
+ACT['visit-card'] = (el) => {
+  const f = F('joining'), v = el.dataset.v;
+  f.follow = v === 'follow' ? '1' : '';
+  f.joined = v === 'yes' || v === 'no' ? v : '';
+  render();
+};
+ACT['new-joining'] = () => joiningForm({}, F('joining').cat && F('joining').cat !== 'none' ? { category: F('joining').cat } : {});
 ACT['set-f'] = (el) => { F(S.page)[el.dataset.k] = el.dataset.v; render(); };
-ACT['export-joining'] = (el) => exportRows('Joining register' + (S.route.cat && S.route.cat !== 'none' ? ' ' + CAT[S.route.cat] : ''), [
-  ['Serial No', (j) => j.serial_no], ['Driver Name', (j) => j.full_name], ['Mobile Number', (j) => j.mobile], ['Vehicle Category', (j) => CAT[j.category] || ''],
-  ['Date of Office Visit', (j) => j.visit_date || j.visit_date_text], ['Vehicle Registration Number', (j) => j.vehicle_reg_no], ['Driving Licence Status', (j) => j.dl_status],
-  ['Documents Submitted', (j) => (j.documents_submitted || []).join(', ')], ['Joining Status', (j) => JOIN[j.joining_status][0]], ['Handled By', (j) => j.handled_by_name],
-  ['Driver ID', (j) => j.driver_uid], ['Address', (j) => j.address], ['Follow-up Date', (j) => j.follow_up_date], ['Remarks / Follow-up Notes', (j) => j.remarks],
-  ['Registered Driver', (j) => j.converted_driver_id ? (S.byId.get(j.converted_driver_id) || {}).full_name : ''], ['Recorded', (j) => fmtDateTime(j.created_at)],
-  ['Source', (j) => j.source === 'import' ? `${j.source_sheet} row ${j.source_row}` : 'Entered in app']
-], filterJoining(F('joining'), S.route.cat), el.dataset.fmt);
+ACT['export-joining'] = (el) => {
+  const c = F('joining').cat;
+  exportRows('Office Visit Register' + (c && c !== 'none' ? ' ' + CAT[c] : ''), [
+    ['Name', (j) => j.full_name], ['Driver ID', (j) => j.driver_uid], ['Phone Number', (j) => j.mobile], ['Category', (j) => CAT[j.category] || ''],
+    ['Office Visit Date', (j) => j.visit_date || j.visit_date_text], ['Number of Visits', (j) => visitCount(j)], ['Priority', (j) => (PRIORITY[j.priority] || [''])[0]],
+    ['Called Him', (j) => j.called === 'yes' ? 'Yes' : j.called === 'no' ? 'No' : ''], ['His Response', (j) => j.response], ['Remark', (j) => j.remarks],
+    ['Joined Now', (j) => visitJoined(j) ? 'Yes' : 'No'], ['Follow-up Required', (j) => visitFollowUp(j) ? 'Yes' : 'No'],
+    ['Serial No', (j) => j.serial_no], ['Address', (j) => j.address], ['Registered Driver', (j) => j.converted_driver_id ? (S.byId.get(j.converted_driver_id) || {}).full_name : ''],
+    ['Joining Status', (j) => (JOIN[j.joining_status] || [''])[0]], ['Vehicle Registration Number', (j) => j.vehicle_reg_no], ['Driving Licence Status', (j) => j.dl_status],
+    ['Documents Submitted', (j) => (j.documents_submitted || []).join(', ')], ['Handled By', (j) => j.handled_by_name], ['Follow-up Date', (j) => j.follow_up_date],
+    ['Recorded', (j) => fmtDateTime(j.created_at)], ['Source', (j) => j.source === 'import' ? `${j.source_sheet} row ${j.source_row}` : 'Entered in app']
+  ], filterJoining(F('joining')), el.dataset.fmt);
+};
 
 // ---------------------------------------------------------------- bans
 function filterBans(f) {

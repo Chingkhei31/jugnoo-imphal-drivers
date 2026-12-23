@@ -20,7 +20,7 @@ const NAV = [
   { sec: 'Drivers' },
   { r: 'drivers', label: 'Driver database', icon: 'users', count: () => S.drivers.length },
   ...CAT_ORDER.map((c) => ({ r: 'drivers', cat: c, label: CAT[c], sub: true, count: () => S.drivers.filter((d) => hasCat(d, c)).length })),
-  { r: 'joining', label: 'Office visits & joining', icon: 'join', count: () => S.joining.filter((j) => JOIN_OPEN.includes(j.joining_status)).length },
+  { r: 'joining', label: 'Office Visit Register', icon: 'join', count: () => S.joining.filter((j) => JOIN_OPEN.includes(j.joining_status)).length },
   { sec: 'Bans' },
   { r: 'bans', label: 'Ban management', icon: 'ban', count: () => S.bans.filter((b) => b.effective_status === 'pending_verification' || b.unban_due).length, alert: true },
   { r: 'unbans', label: 'Unban', icon: 'unban', count: () => S.unbans.filter((u) => u.approval_status === 'pending').length, alert: true },
@@ -220,7 +220,7 @@ async function start() {
 // ---------------------------------------------------------------- automatic updates
 // The version of this copy of the app. When a new version is published, change it here,
 // in version.json and in every ?v= in index.html, all to the same value.
-const APP_VERSION = '2026-12-23.3';
+const APP_VERSION = '2026-12-23.4';
 const UPDATE_KEY = 'jdms_update_try';
 let updateTimer = null;
 let updateNoted = false;

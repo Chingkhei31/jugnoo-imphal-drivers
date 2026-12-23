@@ -89,7 +89,7 @@ function drawActivity() {
   const rows = filterActivity(f);
   const per = new Map();
   const bump = (id, name, k) => { if (!per.has(id)) per.set(id, { name, c: {} }); const p = per.get(id); p.c[k] = (p.c[k] || 0) + 1; };
-  const map = { 'driver.created': 'added', 'driver.verification_verified': 'verified', 'driver.whatsapp_added': 'wa', 'joining.created': 'visits',
+  const map = { 'driver.created': 'added', 'driver.verification_verified': 'verified', 'driver.whatsapp_added': 'wa', 'joining.created': 'visits', 'joining.visit': 'visits',
     'joining.converted': 'converted', 'ban.created': 'bans', 'ban.verified': 'bver', 'ban.rejected': 'brej', 'ban.cancelled': 'brej', 'unban.requested': 'ureq', 'unban.approved': 'uapp', 'unban.rejected': 'urej', 'evidence.uploaded': 'ev' };
   for (const a of (S.activity || [])) if (map[a.action] && a.actor_id && (!f.staff || a.actor_id === f.staff)) bump(a.actor_id, a.actor_name, map[a.action]);
   const cols = [['added', 'Drivers added'], ['verified', 'Drivers verified'], ['wa', 'Added to WhatsApp'], ['visits', 'Office visits'], ['converted', 'Registered'],

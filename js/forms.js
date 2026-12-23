@@ -119,45 +119,111 @@ async function deleteDriver(d) {
   location.hash = '#/drivers';
 }
 
-// ---------------------------------------------------------------- joining
+// ---------------------------------------------------------------- office visit register: one form to add, view and edit
+// joiningForm({}, preset) adds a visitor; joiningDetail(j) / joiningForm(j) open the complete record for viewing and editing.
+function visitDupOf(mobile, uid, selfId) {
+  const mk = mobileKey(mobile), u = (uid || '').trim().toLowerCase();
+  const pool = S.joining.filter((x) => x.id !== selfId).sort((a, b) => b.serial_no - a.serial_no);
+  return (mk.length === 10 && pool.find((x) => x.mobile_digits === mk)) || (u && pool.find((x) => x.driver_uid && x.driver_uid.toLowerCase() === u)) || null;
+}
+function joiningDetail(j) { joiningForm(j); }
 function joiningForm(j = {}, preset = {}) {
   const isNew = !j.id;
-  const v = Object.assign({ visit_date: todayIST(), joining_status: 'new_enquiry', documents_submitted: [] }, preset, j);
-  const docs = v.documents_submitted || [];
-  const body = `<form class="form" novalidate>
-    ${field('Driver name', `<input name="full_name" required value="${val(v.full_name)}" autocomplete="off">`, { req: true })}
-    ${field('Mobile number', `<input name="mobile" value="${val(v.mobile)}" inputmode="tel" autocomplete="off">`)}
-    ${field('Vehicle category', selectHTML('category', catOptions(), v.category, { blank: 'Not decided yet' }))}
-    ${field('Date of office visit', `<input type="date" name="visit_date" value="${val(v.visit_date)}">`, { hint: v.visit_date_text ? 'Old sheet said: ' + esc(v.visit_date_text) : '' })}
-    ${field('Vehicle registration number', `<input name="vehicle_reg_no" value="${val(v.vehicle_reg_no)}" autocomplete="off">`)}
-    ${field('Driving licence status', selectHTML('dl_status', DL_STATUS.map((x) => [x, x]), v.dl_status, { blank: 'Not checked' }))}
-    <div class="f full"><span class="lab">Documents submitted</span><div class="checks">${DOCS.map((x) => `<label><input type="checkbox" name="doc" value="${esc(x)}" ${docs.includes(x) ? 'checked' : ''}> ${esc(x)}</label>`).join('')}</div></div>
-    ${field('Joining status', selectHTML('joining_status', JOIN_ORDER.filter((s) => s !== 'registered' || v.joining_status === 'registered').map((s) => [s, JOIN[s][0]]), v.joining_status, { req: true }), { req: true, hint: 'Use "Register as driver" on the record to move it to the driver database.' })}
-    ${field('Handled by', selectHTML('handled_by', staffOptions(v.handled_by), v.handled_by || (isNew ? S.me.staff_id : ''), { blank: 'Not recorded' }))}
-    ${field('Driver ID (if already issued)', `<input name="driver_uid" value="${val(v.driver_uid)}" inputmode="numeric">`)}
-    ${field('Follow-up date', `<input type="date" name="follow_up_date" value="${val(v.follow_up_date)}">`)}
-    ${field('Address', `<input name="address" value="${val(v.address)}">`, { full: true })}
-    ${field('Remarks / follow-up notes', `<textarea name="remarks">${val(v.remarks)}</textarea>`, { full: true })}
+  const v = Object.assign({ visit_date: todayIST(), visit_count: 1, called: 'no' }, preset, j);
+  const linked = j.converted_driver_id ? S.byId.get(j.converted_driver_id) : null;
+  const match = !isNew && !linked && j.matching_driver_id ? S.byId.get(j.matching_driver_id) : null;
+  const legacy = [
+    ['Vehicle registration no.', v.vehicle_reg_no], ['Driving licence', v.dl_status], ['Documents submitted', (v.documents_submitted || []).join(', ')],
+    ['Handled by', v.handled_by_name], ['Follow-up date', fmtDate(v.follow_up_date)], ['Joining status', !isNew && !['new_enquiry', 'registered'].includes(v.joining_status) ? (JOIN[v.joining_status] || [''])[0] : ''],
+    ['Old sheet visit date', !v.visit_date ? v.visit_date_text : '']
+  ].filter(([, x]) => x);
+  const info = isNew ? '' : `<div class="visit-info small muted"><b>${plural(visitCount(j), 'visit')}</b> · last ${esc(fmtDate(j.visit_date) || j.visit_date_text || 'date not recorded')} · recorded ${esc(fmtDateTime(j.created_at))}${j.created_by_name ? ' by ' + esc(j.created_by_name) : j.source === 'import' ? ` (from ${esc(j.source_sheet || 'old sheet')})` : ''}</div>`;
+  const body = `${info}
+    ${linked ? `<div class="banner green">Registered as driver: <a href="#/driver/${linked.id}" data-close><b>${esc(linked.full_name)}</b> · ${esc(linked.driver_uid || '')}</a></div>` : ''}
+    ${match ? `<div class="banner amber">This phone number matches registered driver <a href="#/driver/${match.id}" data-close><b>${esc(match.full_name)}</b></a>. It may be the same person.</div>` : ''}
+    <div id="visit-dup"></div>
+    <form class="form" novalidate>
+    ${field('Name', `<input name="full_name" required value="${val(v.full_name)}" autocomplete="off">`, { req: true })}
+    ${field('Driver ID', `<input name="driver_uid" value="${val(v.driver_uid)}" inputmode="numeric" autocomplete="off">`)}
+    ${field('Phone number', `<input name="mobile" value="${val(v.mobile)}" inputmode="tel" autocomplete="off">`)}
+    ${field('Category', selectHTML('category', catOptions(), v.category, { blank: 'Not decided yet' }))}
+    ${field(isNew ? 'Office visit date' : 'Office visit date (latest)', `<input type="date" name="visit_date" value="${val(v.visit_date)}">`)}
+    ${field('Number of visits', `<input type="number" name="visit_count" min="1" max="999" step="1" required value="${visitCount(v)}">`, { req: true })}
+    ${field('Priority', selectHTML('priority', Object.entries(PRIORITY).map(([k, x]) => [k, x[0]]), v.priority, { blank: 'Not set' }))}
+    ${field('Called him', selectHTML('called', YES_NO, v.called, { blank: 'Not recorded' }))}
+    ${field('His response', `<input name="response" list="visit-responses" maxlength="300" value="${val(v.response)}" autocomplete="off" placeholder="Choose or type">
+      <datalist id="visit-responses">${VISIT_RESPONSES.map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist>`, { hint: 'Pick a common answer or type your own.' })}
+    ${field('Joined now', selectHTML('joined', YES_NO, visitJoined(v) ? 'yes' : 'no', { req: true, attrs: linked ? 'disabled' : '' }), { req: true, hint: linked ? 'Linked to a driver profile, so this stays Yes.' : '' })}
+    ${field('Remark', `<textarea name="remarks" rows="3">${val(v.remarks)}</textarea>`, { full: true })}
+    <details class="full visit-more" ${!isNew && j.document_count ? 'data-docs' : ''}><summary>More details</summary>
+      <div class="form" style="margin-top:10px">${field('Address', `<input name="address" value="${val(v.address)}">`, { full: true })}</div>
+      ${legacy.length ? `<dl class="kv" style="margin-top:10px">${legacy.map(([k, x]) => `<div><dt>${esc(k)}</dt><dd class="v" style="margin:0">${esc(x)}</dd></div>`).join('')}</dl>` : ''}
+      ${!isNew ? `<div class="sec-title"><h3>Documents${j.document_count ? ' (' + j.document_count + ')' : ''}</h3></div><div id="jdocs"></div>` : ''}<div id="jraw"></div>
+    </details>
   </form>`;
+  const canConvert = !isNew && !j.converted_driver_id && j.joining_status !== 'rejected';
   const m = openModal({
-    title: isNew ? 'New office visit / joining enquiry' : `Edit joining record – ${j.full_name}`, wide: true, body,
-    footer: `<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>${isNew ? 'Save visit' : 'Save changes'}</button>`
+    title: isNew ? 'Add visitor' : j.full_name, wide: true, body,
+    footer: isNew ? `<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>Save visitor</button>`
+      : `${isAdmin() ? '<button class="btn danger" data-del>Delete</button>' : ''}<span style="flex:1"></span>
+        <button class="btn" type="button" data-visit>${ICON.plus} Record another visit</button>${canConvert ? '<button class="btn ok" type="button" data-conv>Register as driver</button>' : ''}
+        <button class="btn" data-close>Close</button><button class="btn primary" data-submit>Save changes</button>`
   });
-  bindForm(m, async (fd, form) => {
+  const form = m.el.querySelector('form'), btn = m.el.querySelector('[data-submit]');
+  let dup = null;
+  if (!isNew) {
+    const more = m.el.querySelector('.visit-more');
+    more.addEventListener('toggle', () => {
+      if (!more.open || more.dataset.loaded) return;
+      more.dataset.loaded = '1';
+      const docs = m.el.querySelector('#jdocs'), raw = m.el.querySelector('#jraw');
+      mountDocs(docs, { kind: 'joining_document', joining_id: j.id }, { compact: true, raw });
+    });
+  } else {
+    // the same person again: show it before saving, and saving records the visit on their record
+    const box = m.el.querySelector('#visit-dup');
+    const check = () => {
+      dup = visitDupOf(form.mobile.value, form.driver_uid.value, null);
+      box.innerHTML = dup ? `<div class="banner amber" style="margin-top:0"><span><b>${esc(dup.full_name)}</b> is already in the register (${plural(visitCount(dup), 'visit')}, last ${esc(fmtDate(dup.visit_date) || 'date not recorded')}${visitJoined(dup) ? ', joined' : ''}). Saving records a new visit on that record – no duplicate.</span><button type="button" class="btn sm" data-open-dup>Open their record</button></div>` : '';
+      btn.textContent = dup ? 'Record visit' : 'Save visitor';
+      form.visit_count.disabled = !!dup;
+    };
+    form.mobile.addEventListener('input', check); form.driver_uid.addEventListener('input', check);
+    box.addEventListener('click', (e) => { if (e.target.closest('[data-open-dup]') && dup) { const d = dup; m.close(); joiningForm(d); } });
+  }
+  bindForm(m, async (fd) => {
     const row = {};
-    ['full_name', 'mobile', 'category', 'visit_date', 'vehicle_reg_no', 'dl_status', 'joining_status', 'handled_by', 'driver_uid',
-      'follow_up_date', 'address', 'remarks'].forEach((k) => { const x = (fd[k] ?? '').trim(); row[k] = x === '' ? null : x; });
-    row.documents_submitted = $$('input[name=doc]:checked', form).map((c) => c.value);
-    const mk = mobileKey(row.mobile);
-    if (isNew && mk.length === 10) {
-      const reg = S.drivers.find((x) => x.mobile_digits === mk);
-      if (reg && !(await confirmBox(`This mobile number belongs to registered driver <b>${esc(reg.full_name)}</b> (${esc(reg.driver_uid || 'no ID')}, ${esc(catNames(reg))}). Save the visit anyway?`, { ok: 'Save anyway' }))) return false;
+    ['full_name', 'driver_uid', 'mobile', 'category', 'visit_date', 'priority', 'called', 'response', 'remarks', 'address'].forEach((k) => { const x = (fd[k] ?? '').trim(); row[k] = x === '' ? null : x; });
+    if ('joined' in fd) row.joined = fd.joined;
+    if ('visit_count' in fd) row.visit_count = Number(fd.visit_count);
+    if (isNew && !dup) {
+      const mk = mobileKey(row.mobile);
+      const reg = mk.length === 10 && S.drivers.find((x) => x.mobile_digits === mk);
+      if (reg && !(await confirmBox(`This phone number belongs to registered driver <b>${esc(reg.full_name)}</b> (${esc(reg.driver_uid || 'no ID')}, ${esc(catNames(reg))}). Save the visit anyway?`, { ok: 'Save anyway' }))) return false;
     }
-    await api('saveJoining', { id: isNew ? null : j.id, row });
+    if (isNew && dup) { delete row.visit_count; if (row.joined === 'no') delete row.joined; }
+    const r = await api('saveJoining', { id: isNew ? null : j.id, row });
     await afterSave(['joining']);
-    toast(isNew ? 'Visit recorded.' : 'Changes saved.', 'ok');
+    toast(r && r.merged ? `Repeat visit recorded for ${dup ? dup.full_name : row.full_name} – now ${plural(r.visit_count, 'visit')}.` : isNew ? 'Visitor added.' : 'Changes saved.', 'ok');
     render();
   });
+  if (isNew) return;
+  m.el.querySelector('[data-visit]').onclick = async (e) => {
+    const b = e.currentTarget; b.disabled = true;
+    try {
+      const r = await api('recordVisit', { id: j.id });
+      await afterSave(['joining']);
+      toast(`Visit recorded – ${j.full_name} has now visited ${r.visit_count} times.`, 'ok');
+      m.close(); render();
+    } catch (err) { b.disabled = false; toast(errMsg(err), 'err'); }
+  };
+  const c = m.el.querySelector('[data-conv]'); if (c) c.onclick = () => { m.close(); convertForm(j); };
+  const del = m.el.querySelector('[data-del]');
+  if (del) del.onclick = async () => {
+    if (!(await confirmBox(`Delete the office visit record of <b>${esc(j.full_name)}</b>? It is kept in the activity log.`, { danger: true, ok: 'Delete' }))) return;
+    try { await api('deleteJoining', { id: j.id }); } catch (e) { return toast(errMsg(e), 'err'); }
+    m.close(); await afterSave(['joining']); toast('Office visit record deleted.', 'ok'); render();
+  };
 }
 
 function convertForm(j) {
@@ -188,39 +254,6 @@ function convertForm(j) {
     toast(ex ? `Visit linked to ${ex.full_name}${hasCat(ex, fd.category) ? '' : ' and ' + CAT[fd.category] + ' added'}.` : `${j.full_name} is now a registered driver.`, 'ok');
     location.hash = '#/driver/' + data.id;
   });
-}
-
-function joiningDetail(j) {
-  const linked = j.converted_driver_id ? S.byId.get(j.converted_driver_id) : null;
-  const match = !linked && j.matching_driver_id ? S.byId.get(j.matching_driver_id) : null;
-  const kv = [
-    ['Mobile', esc(j.mobile || '—')], ['Category', j.category ? esc(CAT[j.category]) : 'Not decided'], ['Date of office visit', esc(fmtDate(j.visit_date) || j.visit_date_text || '—')],
-    ['Vehicle registration no.', esc(j.vehicle_reg_no || '—')], ['Driving licence', esc(j.dl_status || '—')],
-    ['Documents submitted', j.documents_submitted?.length ? esc(j.documents_submitted.join(', ')) : '—'],
-    ['Joining status', joinPill(j.joining_status)], ['Handled by', esc(j.handled_by_name || '—')], ['Driver ID', esc(j.driver_uid || '—')],
-    ['Follow-up date', esc(fmtDate(j.follow_up_date) || '—')], ['Address', esc(j.address || '—')],
-    ['Recorded', esc(fmtDateTime(j.created_at)) + (j.created_by_name ? ' by ' + esc(j.created_by_name) : j.source === 'import' ? ' (imported)' : '')]
-  ];
-  const body = `${linked ? `<div class="banner green">Registered as driver: <a href="#/driver/${linked.id}" data-close><b>${esc(linked.full_name)}</b> · ${esc(linked.driver_uid || '')}</a></div>` : ''}
-    ${match ? `<div class="banner amber">This mobile number matches registered driver <a href="#/driver/${match.id}" data-close><b>${esc(match.full_name)}</b></a>. It may be the same person.</div>` : ''}
-    <dl class="kv">${kv.map(([k, v]) => `<div><dt>${k}</dt><dd class="v" style="margin:0">${v}</dd></div>`).join('')}</dl>
-    ${j.remarks ? `<div style="margin-top:14px"><div class="small muted">Remarks / follow-up notes</div><div style="white-space:pre-wrap">${esc(j.remarks)}</div></div>` : ''}
-    <div class="sec-title"><h3>Documents</h3></div><div id="jdocs"></div><div id="jraw"></div>`;
-  const canConvert = !j.converted_driver_id && j.joining_status !== 'rejected';
-  const m = openModal({
-    title: j.full_name, wide: true, body,
-    footer: `${isAdmin() ? '<button class="btn danger" data-del>Delete</button>' : ''}<span style="flex:1"></span>
-      <button class="btn" data-edit>${ICON.edit} Edit</button>${canConvert ? '<button class="btn ok" data-conv>Register as driver</button>' : ''}`
-  });
-  mountDocs(m.el.querySelector('#jdocs'), { kind: 'joining_document', joining_id: j.id }, { compact: true, raw: m.el.querySelector('#jraw') });
-  m.el.querySelector('[data-edit]').onclick = () => { m.close(); joiningForm(j); };
-  const c = m.el.querySelector('[data-conv]'); if (c) c.onclick = () => { m.close(); convertForm(j); };
-  const del = m.el.querySelector('[data-del]');
-  if (del) del.onclick = async () => {
-    if (!(await confirmBox(`Delete the joining record of <b>${esc(j.full_name)}</b>? It is kept in the activity log.`, { danger: true, ok: 'Delete' }))) return;
-    try { await api('deleteJoining', { id: j.id }); } catch (e) { return toast(errMsg(e), 'err'); }
-    m.close(); await afterSave(['joining']); toast('Joining record deleted.', 'ok'); render();
-  };
 }
 
 function rawDetails(od) {

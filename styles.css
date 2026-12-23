@@ -330,3 +330,24 @@ button[data-busy]{cursor:progress;opacity:.85}
 .has-upl .content{padding-bottom:240px}
 @media (max-width:640px){.upl{right:12px;left:12px;bottom:12px;width:auto}}
 @media (prefers-reduced-motion:reduce){.upl-bar i{transition:none}.upl-item .upl-bar{animation:none!important}}
+/* Office Visit Register */
+.visit-stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+.stat.on{border-color:var(--blue);box-shadow:0 0 0 2px var(--blue-bg)}
+.chip .x{border:0;background:none;color:inherit;font-size:16px;line-height:1;cursor:pointer;padding:0 0 0 2px}
+.t td.act{white-space:nowrap;text-align:right}
+.t.t-cards th,.t.t-cards td{padding-left:9px;padding-right:9px}.t.t-cards .wrap{min-width:110px;max-width:220px}.t.t-cards td.name{min-width:130px}
+.visit-info{margin:-2px 0 12px}
+.visit-more>summary{cursor:pointer;font-weight:600;color:var(--muted);padding:4px 0}
+@media (max-width:900px){.visit-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){
+  .t.t-cards thead{display:none}
+  .t.t-cards,.t.t-cards tbody,.t.t-cards tr{display:block;width:100%}
+  .t.t-cards tr{padding:10px 12px;border-bottom:1px solid var(--line)}
+  .t.t-cards td{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:3px 0;border:0;text-align:right;max-width:none;min-width:0}
+  .t.t-cards td::before{content:attr(data-label);color:var(--muted);font-size:12.5px;text-align:left;flex:none}
+  .t.t-cards td.wrap,.t.t-cards td.name{max-width:none;min-width:0}
+  .t.t-cards td.name{display:block;text-align:left;font-size:15.5px;padding-bottom:4px}
+  .t.t-cards td.name::before,.t.t-cards td.act::before{display:none}
+  .t.t-cards td.act{justify-content:stretch;padding-top:8px}.t.t-cards td.act .btn{width:100%;justify-content:center}
+  .t.t-cards td[colspan]{display:block}.t.t-cards td[colspan]::before{display:none}
+}
