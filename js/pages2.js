@@ -147,7 +147,6 @@ function pageQuality() {
       ${unlinked.length ? unlinked.slice(0, 30).map((j) => { const d = S.byId.get(j.matching_driver_id); return `<div class="note" style="margin-bottom:6px"><a href="#" data-act="joining" data-id="${j.id}">${esc(j.full_name)}</a> (${esc(j.mobile)}) has the same mobile as driver ${d ? `<a href="#/driver/${d.id}">${esc(d.full_name)}</a>` : ''}</div>`; }).join('') : '<div class="muted">None.</div>'}
     </div></div>
   </div>
-  ${isManager() ? '<div class="card" style="margin-top:14px"><div class="card-h"><h2>Optimised copies of older photos</h2></div><div class="card-b" id="photo-copies"><div class="muted small">Checking photos…</div></div></div>' : ''}
   <div class="sec-title"><h2>Missing or unusual information</h2></div>
   <div class="chips">${checks.map(([k, l, list]) => `<button class="chip ${f.check === k ? 'on' : ''}" data-act="set-f" data-k="check" data-v="${f.check === k ? '' : k}">${esc(l)} <span class="n">${list.length}</span></button>`).join('')}</div>
   ${pick ? `<div class="actions" style="justify-content:flex-end;margin-bottom:8px">${exportButtons('export-quality')}</div>${tableHTML('quality-' + pick[0], [
@@ -196,7 +195,6 @@ async function fillPhotoCopies() {
 }
 
 async function afterQuality() {
-  fillPhotoCopies();
   const inp = $('#imp-file');
   if (inp) {
     inp.addEventListener('change', (e) => { if (e.target.files[0]) previewImport(e.target.files[0]); e.target.value = ''; });

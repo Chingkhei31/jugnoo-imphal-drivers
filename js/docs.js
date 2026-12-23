@@ -121,7 +121,7 @@ function photoUploadForm(d, slot) {
         <div class="files" id="plist"></div></div>
       ${isDriver ? '' : `<label class="switch full"><input type="checkbox" name="make_primary" ${hasMain ? '' : 'checked'}><span><b>Show this as the main vehicle photo</b><br><span class="small muted">The main photo is the one shown in the driver list. If you choose several photos, the first one becomes the main photo.</span></span></label>`}
       <div class="full note">${isDriver ? `Saved in the driver's <b>Driver Profile Photo</b> folder in Google Drive.${hasMain ? ' The earlier photo is kept in the upload history.' : ''}` : 'Saved in the driver\'s <b>Vehicle Photo</b> folder in Google Drive. Earlier vehicle photos stay.'}
-        Three versions are kept: the <b>original</b> exactly as chosen, a high-quality <b>optimised</b> copy for viewing, and a small <b>thumbnail</b> for lists. Only signed-in staff can see them.</div>
+        Photos of 1 MB or more are compressed on this device to save space (about 40–50% smaller, without losing clarity of faces, the vehicle or the number plate); smaller photos are stored as uploaded. Only the final photo and a small thumbnail are stored. Only signed-in staff can see them.</div>
     </form>`,
     footer: `<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>${isDriver && hasMain ? 'Replace photo' : 'Upload'}</button>`
   });

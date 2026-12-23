@@ -497,7 +497,12 @@ function openViewer(list, i, urls, onRemove, { extras = [] } = {}) {
     // driver and vehicle photos open as the optimised copy; the original is one tap away
     const hasOpt = !!(e.has_optimised || e.optimised_drive_file_id);
     const version = hasOpt && !wantOrig ? 'optimised' : 'original';
-    const sizes = hasOpt ? `${version === 'optimised' ? 'Showing the optimised copy' : 'Showing the original'} · original ${esc(fileSize(e.size_bytes))}${e.width && e.height ? ' (' + e.width + '×' + e.height + ')' : ''} · optimised ${esc(fileSize(e.optimised_size))}${e.thumbnail_size ? ' · thumbnail ' + esc(fileSize(e.thumbnail_size)) : ''} · ` : (e.size_bytes ? esc(fileSize(e.size_bytes)) + ' · ' : '');
+    const dims = e.width && e.height ? ' · ' + e.width + '×' + e.height : '';
+    const sizes = hasOpt ? `${version === 'optimised' ? 'Showing the optimised copy' : 'Showing the original'} · original ${esc(fileSize(e.size_bytes))}${e.width && e.height ? ' (' + e.width + '×' + e.height + ')' : ''} · optimised ${esc(fileSize(e.optimised_size))}${e.thumbnail_size ? ' · thumbnail ' + esc(fileSize(e.thumbnail_size)) : ''} · `
+      : e.original_size ? (e.original_size > e.size_bytes
+        ? `Original ${esc(fileSize(e.original_size))} → stored ${esc(fileSize(e.size_bytes))} (${Math.round((1 - e.size_bytes / e.original_size) * 100)}% saved)${dims} · `
+        : `Stored as uploaded, ${esc(fileSize(e.size_bytes))} (0% saved)${dims} · `)
+        : (e.size_bytes ? esc(fileSize(e.size_bytes)) + ' · ' : '');
     const more = extras.map((x, n) => (!x.show || x.show(e)) ? `<button class="btn sm" data-extra="${n}">${esc(x.label)}</button>` : '').join('');
     const head = `<div class="viewer-top"><div><b>${esc(e.evidence_type || e.doc_type)}</b>${e.is_main ? ' <span class="pill green">Main photo</span>' : ''} · ${esc(e.file_name)}<div class="small" style="color:#b9c0cc">${sizes}Uploaded ${esc(fmtDateTime(e.uploaded_at))} by ${esc(e.uploaded_by_name || staffName(e.uploaded_by))}${e.note ? ' · ' + esc(e.note) : ''}</div></div>
       ${list.length > 1 ? `<button class="btn sm" data-k="${(k - 1 + list.length) % list.length}">‹</button><span class="small">${k + 1} / ${list.length}</span><button class="btn sm" data-k="${(k + 1) % list.length}">›</button>` : ''}
