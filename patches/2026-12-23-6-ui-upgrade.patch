@@ -1,0 +1,590 @@
+diff --git a/index.html b/index.html
+index 3ee7746..4701533 100644
+--- a/index.html
++++ b/index.html
+@@ -18,3 +18,3 @@
+ <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+-<link rel="stylesheet" href="styles.css?v=2026-12-23.5">
++<link rel="stylesheet" href="styles.css?v=2026-12-23.6">
+ </head>
+@@ -25,11 +25,11 @@
+ 
+-<script src="config.js?v=2026-12-23.5"></script>
+-<script src="js/api.js?v=2026-12-23.5"></script>
+-<script src="js/core.js?v=2026-12-23.5"></script>
+-<script src="js/uploads.js?v=2026-12-23.5"></script>
+-<script src="js/forms.js?v=2026-12-23.5"></script>
+-<script src="js/docs.js?v=2026-12-23.5"></script>
+-<script src="js/pages.js?v=2026-12-23.5"></script>
+-<script src="js/pages2.js?v=2026-12-23.5"></script>
+-<script src="js/main.js?v=2026-12-23.5"></script>
++<script src="config.js?v=2026-12-23.6"></script>
++<script src="js/api.js?v=2026-12-23.6"></script>
++<script src="js/core.js?v=2026-12-23.6"></script>
++<script src="js/uploads.js?v=2026-12-23.6"></script>
++<script src="js/forms.js?v=2026-12-23.6"></script>
++<script src="js/docs.js?v=2026-12-23.6"></script>
++<script src="js/pages.js?v=2026-12-23.6"></script>
++<script src="js/pages2.js?v=2026-12-23.6"></script>
++<script src="js/main.js?v=2026-12-23.6"></script>
+ </body>
+diff --git a/js/api.js b/js/api.js
+index b0b179f..477fae7 100644
+--- a/js/api.js
++++ b/js/api.js
+@@ -2,4 +2,6 @@
+    api.js: talks to the private Google Apps Script backend (Google Sheets + Drive).
+-   Only the staff member's own sign-in session is kept in this browser; all
+-   records and files stay in Google Drive. */
++   The database is the Google Sheet. This browser keeps the sign-in session and,
++   so the app opens quickly, a copy of the last lists it received (DataCache).
++   The copy is only for showing the screen at once; it is refreshed from the
++   backend straight away and deleted when the staff member signs out. */
+ 'use strict';
+@@ -14,3 +16,38 @@ const Session = {
+   load() { try { this.token = localStorage.getItem(SESSION_KEY); } catch (_) { this.token = null; } return this.token; },
+-  save(t) { this.token = t || null; try { if (t) localStorage.setItem(SESSION_KEY, t); else localStorage.removeItem(SESSION_KEY); } catch (_) { /* private mode */ } }
++  save(t) {
++    this.token = t || null;
++    try { if (t) localStorage.setItem(SESSION_KEY, t); else localStorage.removeItem(SESSION_KEY); } catch (_) { /* private mode */ }
++    if (!t) DataCache.clear(); // signed out or sign-in expired: no copy of the data stays on this device
++  },
++  tag() { return this.token ? this.token.slice(-16) : ''; } // which sign-in a saved copy belongs to
++};
++
++// The copy of the lists on this device (IndexedDB). Any failure just means "no copy".
++const DataCache = {
++  db: null,
++  open() {
++    if (!this.db) {
++      this.db = new Promise((res, rej) => {
++        try {
++          const r = indexedDB.open('jdms-data', 1);
++          r.onupgradeneeded = () => r.result.createObjectStore('kv');
++          r.onsuccess = () => res(r.result);
++          r.onerror = () => rej(r.error);
++        } catch (e) { rej(e); }
++      });
++      this.db.catch(() => { this.db = null; });
++    }
++    return this.db;
++  },
++  async run(mode, fn) {
++    const db = await this.open();
++    return new Promise((res, rej) => {
++      const t = db.transaction('kv', mode), req = fn(t.objectStore('kv'));
++      t.oncomplete = () => res(req ? req.result : undefined);
++      t.onerror = t.onabort = () => rej(t.error);
++    });
++  },
++  async get() { try { return await this.run('readonly', (s) => s.get('core')); } catch (_) { return null; } },
++  async put(v) { try { await this.run('readwrite', (s) => s.put(v, 'core')); } catch (_) { /* full or private mode */ } },
++  async clear() { try { await this.run('readwrite', (s) => s.clear()); } catch (_) { /* nothing saved */ } }
+ };
+diff --git a/js/core.js b/js/core.js
+index 19cc869..13e172f 100644
+--- a/js/core.js
++++ b/js/core.js
+@@ -171,2 +171,5 @@ function driverBanBadge(d) {
+ const ICON = {
++  chat: '<svg viewBox="0 0 24 24"><path d="M4 19.5l1.3-3.6A8 8 0 1 1 8.6 19z"/><path d="M9 9.5c.3 1.7 1.8 3.6 3.6 4.4l1.3-1 1.8.9"/></svg>',
++  camera: '<svg viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13.5" r="3.5"/></svg>',
++  filter: '<svg viewBox="0 0 24 24"><path d="M4 5h16l-6 8v5l-4 2v-7z"/></svg>',
+   dash: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
+@@ -207,3 +210,43 @@ function errMsg(e) {
+ 
++// byId for profiles; dupMobile = how many drivers share each 10-digit mobile number
++function indexDrivers() {
++  S.byId = new Map(S.drivers.map((x) => [x.id, x]));
++  const m = new Map();
++  S.drivers.forEach((x) => { const k = x.mobile_digits; if (k && k.length === 10) m.set(k, (m.get(k) || 0) + 1); });
++  S.dupMobile = m;
++}
++const dupCount = (d) => (d.mobile_digits && S.dupMobile ? (S.dupMobile.get(d.mobile_digits) || 1) - 1 : 0);
++// WhatsApp chat link for an Indian 10-digit mobile number
++const waHref = (digits) => (digits && digits.length === 10 ? 'https://wa.me/91' + digits : '');
++const waButton = (digits, cls = 'btn sm wa') => waHref(digits) ? `<a class="${cls}" href="${waHref(digits)}" target="_blank" rel="noopener" data-act="wa-open" title="Open a WhatsApp chat" aria-label="WhatsApp chat">${ICON.chat}<span>WhatsApp</span></a>` : '';
++// filters that fold away on phones; the search box always shows
++function foldFilters(f, inner, search) {
++  const n = Object.entries(f).filter(([k, v]) => v && k !== 'q' && !k.startsWith('_')).length;
++  return `<div class="filters fold ${S.ui.fOpen ? 'open' : ''}">${search}<button type="button" class="btn fold-btn" data-act="toggle-filters" aria-expanded="${S.ui.fOpen ? 'true' : 'false'}">${ICON.filter} Filters${n ? ` <span class="n">${n}</span>` : ''}</button>${inner}</div>`;
++}
++// ---------------------------------------------------------------- copy on this device
++const CACHE_V = 1;
++const CACHE_KEYS = ['staff', 'settings', 'drivers', 'joining', 'bans', 'unbans', 'vehicle_models'];
++let cacheTimer = null;
++function saveCache() {
++  clearTimeout(cacheTimer); cacheTimer = null;
++  if (!S.me || !Session.token || S.fromCache) return; // only a copy that came from the server
++  const v = { v: CACHE_V, tk: Session.tag(), at: (S.loadedAt || new Date()).getTime(), me: S.me };
++  CACHE_KEYS.forEach((k) => { v[k] = S[k]; });
++  DataCache.put(v);
++}
++const saveCacheSoon = () => { clearTimeout(cacheTimer); cacheTimer = setTimeout(saveCache, 1500); };
++async function restoreCache() {
++  const c = await DataCache.get();
++  if (!c || c.v !== CACHE_V || !c.me || c.tk !== Session.tag()) return false;
++  CACHE_KEYS.forEach((k) => { if (c[k] !== undefined) { S[k] = c[k]; S.seen[k] = { t: 0, by: new Map() }; } });
++  S.me = c.me;
++  indexDrivers();
++  S.loadedAt = new Date(c.at);
++  S.fromCache = true;
++  return true;
++}
++
+ async function loadCore(parts, opts = {}) {
++  const seq = S.syncSeq || 0;
+   const want = parts || ['staff', 'settings', 'drivers', 'joining', 'bans', 'unbans', 'vehicle_models'];
+@@ -219,5 +262,8 @@ async function loadCore(parts, opts = {}) {
+   }
+-  S.byId = new Map(S.drivers.map((x) => [x.id, x]));
++  // a save answered while this list was on its way: its records are newer, so read once more
++  if ((S.syncSeq || 0) !== seq && !opts.again) return loadCore(parts, Object.assign({}, opts, { again: true }));
++  indexDrivers();
+   S.loadedAt = new Date();
+   S.syncOK = String(d.version || '') >= '2026-12-22.5'; // this backend sends changed records back after every save
++  if (!parts) { S.fromCache = false; saveCache(); } else saveCacheSoon();
+ }
+@@ -226,2 +272,4 @@ const tsOf = (v) => { const t = Date.parse(v); return isNaN(t) ? 0 : t; };
+ function applySync(s) {
++  S.syncSeq = (S.syncSeq || 0) + 1;
++  saveCacheSoon();
+   if (s.reload) { loadCore().then(() => { if (S.page && !modalStack.length) render(); }).catch((e) => toast(errMsg(e), 'err')); return; }
+@@ -251,3 +299,3 @@ function applySync(s) {
+   if (s.vehicle_models && newer('vehicle_models', '*')) S.vehicle_models = s.vehicle_models;
+-  if (s.drivers || (removed.drivers || []).length) S.byId = new Map(S.drivers.map((x) => [x.id, x]));
++  if (s.drivers || (removed.drivers || []).length) indexDrivers();
+ }
+@@ -391,4 +439,5 @@ function sortRows(rows, cols, st) {
+ }
+-function tableHTML(key, cols, rows, { rowAttrs, pageSize = 50, empty = 'Nothing to show.', cards = false } = {}) {
++function tableHTML(key, cols, rows, { rowAttrs, pageSize = 50, empty = 'Nothing to show.', cards = false, sizes = null } = {}) {
+   const st = (S.ui[key] = S.ui[key] || { sort: null, dir: 'asc', page: 0 });
++  if (sizes && sizes.includes(st.ps)) pageSize = st.ps;
+   const sorted = sortRows(rows, cols, st);
+@@ -397,3 +446,3 @@ function tableHTML(key, cols, rows, { rowAttrs, pageSize = 50, empty = 'Nothing
+   const slice = sorted.slice(st.page * pageSize, st.page * pageSize + pageSize);
+-  const head = cols.map((c, i) => `<th class="${c.nosort ? 'nosort' : ''}" ${c.nosort ? '' : `data-act="sort" data-t="${key}" data-i="${i}"`}>${esc(c.label)}${st.sort === i ? `<span class="arr">${st.dir === 'asc' ? '▲' : '▼'}</span>` : ''}</th>`).join('');
++  const head = cols.map((c, i) => `<th class="${c.nosort ? 'nosort' : ''}${c.hcls ? ' ' + c.hcls : ''}" ${c.nosort ? '' : `data-act="sort" data-t="${key}" data-i="${i}"`}>${esc(c.label)}${st.sort === i ? `<span class="arr">${st.dir === 'asc' ? '▲' : '▼'}</span>` : ''}</th>`).join('');
+   const body = slice.length ? slice.map((r) => `<tr ${rowAttrs ? rowAttrs(r) : ''}>${cols.map((c) => `<td class="${c.cls || ''}"${cards ? ` data-label="${esc(c.label)}"` : ''}>${c.get(r) ?? ''}</td>`).join('')}</tr>`).join('')
+@@ -401,6 +450,7 @@ function tableHTML(key, cols, rows, { rowAttrs, pageSize = 50, empty = 'Nothing
+   const from = sorted.length ? st.page * pageSize + 1 : 0;
+-  const foot = `<div class="t-foot"><span>Showing ${num(from)}–${num(Math.min(sorted.length, (st.page + 1) * pageSize))} of ${num(sorted.length)}</span>
++  const sizeSel = sizes ? `<label class="ps">Show <select data-ps="${key}" aria-label="Rows per page">${sizes.map((n) => `<option value="${n}" ${n === pageSize ? 'selected' : ''}>${n}</option>`).join('')}</select> per page</label>` : '';
++  const foot = `<div class="t-foot"><span>Showing ${num(from)}–${num(Math.min(sorted.length, (st.page + 1) * pageSize))} of ${num(sorted.length)}${sizeSel}</span>
+     ${pages > 1 ? `<span class="actions"><button class="btn sm" data-act="page" data-t="${key}" data-d="-1" ${st.page === 0 ? 'disabled' : ''}>‹ Previous</button>
+     <span>Page ${st.page + 1} of ${pages}</span><button class="btn sm" data-act="page" data-t="${key}" data-d="1" ${st.page >= pages - 1 ? 'disabled' : ''}>Next ›</button></span>` : ''}</div>`;
+-  return `<div class="tbl-wrap"><table class="t${cards ? ' t-cards' : ''}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${foot}`;
++  return `<div class="tbl-wrap"><table class="t${cards ? ' t-cards' : ''}${cards === 'compact' ? ' compact' : ''}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${foot}`;
+ }
+diff --git a/js/main.js b/js/main.js
+index 03468ec..c01170c 100644
+--- a/js/main.js
++++ b/js/main.js
+@@ -47,3 +47,3 @@ function shell(inner) {
+         <div class="search" role="search">${ICON.search}<input id="gsearch" type="search" placeholder="Search any driver: name, Driver ID or mobile number" autocomplete="off" aria-label="Search drivers"><div class="search-drop hidden" id="gdrop"></div></div>
+-        <div class="top-right"><span class="small muted who-name">${esc(S.me.full_name)} · ${esc(ROLE[S.me.role])}</span></div></header>
++        <div class="top-right">${S.refreshing ? '<span class="upd-pill" id="upd-pill">Updating…</span>' : ''}<span class="small muted who-name">${esc(S.me.full_name)} · ${esc(ROLE[S.me.role])}</span></div></header>
+       ${dueStrip()}<main class="content" id="page">${inner}</main>
+@@ -118,2 +118,4 @@ document.addEventListener('input', (e) => {
+ document.addEventListener('change', (e) => {
++  const ps = e.target.closest('select[data-ps]');
++  if (ps) { const st = S.ui[ps.dataset.ps]; if (st) { st.ps = Number(ps.value); st.page = 0; (S.redraw || render)(); } return; }
+   const el = e.target.closest('select[data-f], input[type=date][data-f]');
+@@ -210,2 +212,4 @@ async function start() {
+   if (!Session.token) return loginPage();
++  // the copy on this device: show the screen at once, then bring it up to date
++  if (await restoreCache()) { S.refreshing = true; render(); refreshInBackground(); return; }
+   $('#root').innerHTML = '<div class="loading"><div><div class="spin"></div>Loading drivers…</div></div>';
+@@ -219,2 +223,20 @@ async function start() {
+ 
++async function refreshInBackground() {
++  S.refreshing = true;
++  try { await loadCore(); } catch (e) {
++    S.refreshing = false;
++    if (e.code === 'auth') return; // the sign-in page is already shown
++    $('#upd-pill')?.remove();
++    toast('Showing the copy saved on this device. Could not get the latest data: ' + errMsg(e), 'err');
++    return;
++  }
++  S.refreshing = false;
++  const show = () => {
++    if (!S.me) return;
++    if (modalStack.length) { setTimeout(show, 1500); return; } // a form is open: wait until it is closed
++    render();
++  };
++  show();
++}
++
+ // ---------------------------------------------------------------- automatic updates
+@@ -222,3 +244,3 @@ async function start() {
+ // in version.json and in every ?v= in index.html, all to the same value.
+-const APP_VERSION = '2026-12-23.5';
++const APP_VERSION = '2026-12-23.6';
+ const UPDATE_KEY = 'jdms_update_try';
+diff --git a/js/pages.js b/js/pages.js
+index 810358c..89b869b 100644
+--- a/js/pages.js
++++ b/js/pages.js
+@@ -39,52 +39,62 @@ function pageDashboard() {
+   const c = (arr, fn) => arr.filter(fn).length;
+-  const tiles = [
+-    ['Total registered drivers', drv.length, '#/drivers', '#15181e'],
+-    ['Active drivers', c(drv, (d) => d.status === 'active'), '#/drivers?status=active', 'var(--green)'],
+-    ['Inactive drivers', c(drv, (d) => d.status === 'inactive'), '#/drivers?status=inactive', 'var(--grey)'],
+-    ['WhatsApp group members', c(drv, (d) => d.whatsapp_status === 'added'), '#/drivers?wa=added', 'var(--green)'],
+-    ['Not added to WhatsApp', c(drv, (d) => d.whatsapp_status !== 'added'), '#/drivers?wa=not', 'var(--amber)'],
+-    ['Verified drivers', c(drv, (d) => d.verification_status === 'verified'), '#/drivers?ver=verified', 'var(--green)'],
+-    ['Pending / not yet verified', c(drv, (d) => d.verification_status !== 'verified' && d.verification_status !== 'rejected'), '#/drivers?ver=open', 'var(--amber)'],
+-    ['New joining enquiries', c(jn, (j) => j.joining_status === 'new_enquiry'), '#/joining?st=new_enquiry', 'var(--blue)'],
+-    ['Pending registrations', c(jn, (j) => ['documents_pending', 'verification_pending', 'approved', 'on_hold'].includes(j.joining_status)), '#/joining?st=open', 'var(--purple)'],
+-    ['Currently banned', c(S.drivers.filter((d) => !f.cat || hasCat(d, f.cat)), (d) => d.ban_state === 'active'), '#/bans?tab=active', 'var(--red)', true],
+-    ['Pending ban verification', c(bn, (b) => b.effective_status === 'pending_verification'), '#/bans?tab=pending_verification', 'var(--amber)', true],
+-    ['Unban due (last day reached)', unbanDue().filter((b) => !f.cat || banInCat(b, f.cat)).length, '#/bans?tab=due', 'var(--amber)', true],
+-    ['Unbanned drivers', new Set(ub.filter((u) => u.approval_status === 'approved').map((u) => u.driver_id)).size, '#/unbans', 'var(--green)']
++  const groups = [
++    ['Drivers', [
++      ['Total registered drivers', drv.length, '#/drivers', '#15181e'],
++      ['Active drivers', c(drv, (d) => d.status === 'active'), '#/drivers?status=active', 'var(--green)'],
++      ['In WhatsApp group', c(drv, (d) => d.whatsapp_status === 'added'), '#/drivers?wa=added', 'var(--green)'],
++      ['Not in WhatsApp group', c(drv, (d) => d.whatsapp_status !== 'added'), '#/drivers?wa=not', 'var(--amber)'],
++      ['Verified drivers', c(drv, (d) => d.verification_status === 'verified'), '#/drivers?ver=verified', 'var(--green)'],
++      ['Pending / not yet verified', c(drv, (d) => d.verification_status !== 'verified' && d.verification_status !== 'rejected'), '#/drivers?ver=open', 'var(--amber)']]],
++    ['Office visits', [
++      ['Total visitors', jn.length, '#/joining', 'var(--blue)'],
++      ['Not joined', c(jn, (j) => !visitJoined(j)), '#/joining?joined=no', 'var(--amber)'],
++      ['Joined', c(jn, visitJoined), '#/joining?joined=yes', 'var(--green)'],
++      ['Follow-up required', c(jn, visitFollowUp), '#/joining?follow=1', 'var(--red)']]],
++    ['Bans', [
++      ['Currently banned', c(S.drivers.filter((d) => !f.cat || hasCat(d, f.cat)), (d) => d.ban_state === 'active'), '#/bans?tab=active', 'var(--red)', true],
++      ['Pending ban verification', c(bn, (b) => b.effective_status === 'pending_verification'), '#/bans?tab=pending_verification', 'var(--amber)', true],
++      ['Unban due (last day reached)', unbanDue().filter((b) => !f.cat || banInCat(b, f.cat)).length, '#/bans?tab=due', 'var(--amber)', true],
++      ['Unbanned drivers', new Set(ub.filter((u) => u.approval_status === 'approved').map((u) => u.driver_id)).size, '#/unbans', 'var(--green)']]]
+   ];
+   const catRows = CAT_ORDER.map((k) => {
+-    const d = drv.filter((x) => hasCat(x, k));
+-    return { k, total: d.length, active: c(d, (x) => x.status === 'active'), inactive: c(d, (x) => x.status === 'inactive'),
++    const d = drv.filter((x) => hasCat(x, k)), v = jn.filter((j) => j.category === k);
++    return { k, total: d.length, active: c(d, (x) => x.status === 'active'),
+       wa: c(d, (x) => x.whatsapp_status === 'added'), ver: c(d, (x) => x.verification_status === 'verified'),
+-      banned: c(d, (x) => x.ban_state === 'active'), joining: c(jn, (j) => j.category === k && JOIN_OPEN.includes(j.joining_status)) };
++      banned: c(d, (x) => x.ban_state === 'active'), visitors: v.length, joined: c(v, visitJoined), notJoined: c(v, (j) => !visitJoined(j)) };
+   });
+   const maxTotal = Math.max(1, ...catRows.map((r) => r.total));
++  const maxV = Math.max(1, ...catRows.map((r) => r.visitors));
+   const pendBans = S.bans.filter((b) => b.effective_status === 'pending_verification');
+   const pendUnbans = S.unbans.filter((u) => u.approval_status === 'pending');
+-  const today = todayIST();
+-  const followUps = S.joining.filter((j) => j.follow_up_date && j.follow_up_date <= today && JOIN_OPEN.includes(j.joining_status));
+-  const jStatus = JOIN_ORDER.map((s) => [s, c(jn, (j) => j.joining_status === s)]);
+-  const maxJ = Math.max(1, ...jStatus.map(([, n]) => n));
++  const followUps = S.joining.filter(visitFollowUp);
+   const filtered = f.cat || f.staff || f.from || f.to;
++  const tile = ([l, n, href, col, alert]) => `<a class="stat ${alert && n ? 'alert' : ''}" href="${href}"><div class="lbl"><span class="dot" style="background:${col}"></span>${esc(l)}</div><div class="num">${num(n)}</div></a>`;
++  const quick = [
++    ['new-driver', ICON.plus, 'Add driver', 'primary'], ['new-joining', ICON.join, 'Add office visitor', ''],
++    ['new-ban', ICON.ban, 'Record ban', ''], ['focus-search', ICON.search, 'Find a driver', '']
++  ].concat(typeof photoSearchAllowed === 'function' && photoSearchAllowed() ? [['go', ICON.camera, 'Photo search', '', '#/photo-search']] : []);
+ 
+   return `<div class="ph"><div><h1>Dashboard</h1><p>${esc(CFG.orgName || 'Jugnoo Imphal')} driver operations · updated ${esc(fmtDateTime(S.loadedAt))}</p></div>
+-    <div class="actions"><button class="btn" data-act="refresh">Refresh</button><button class="btn primary" data-act="new-driver">${ICON.plus} Add driver</button></div></div>
++    <div class="actions"><button class="btn" data-act="refresh">Refresh</button></div></div>
++  <div class="quick">${quick.map(([act, ic, label, cls, href]) => `<button type="button" class="qbtn ${cls}" data-act="${act}"${href ? ` data-href="${href}"` : ''}>${ic}<span>${esc(label)}</span></button>`).join('')}</div>
+   <div class="filters">${optSel('cat', f.cat, catOptions(), 'All categories')}${staffSelect('staff', f.staff)}${dateRange(f)}${clearBtn(f)}</div>
+-  ${filtered ? '<p class="small muted" style="margin:-4px 0 12px">Date filter uses registration date (or date added) for drivers, visit date for joining, and ban / unban dates. "Currently banned" always shows today.</p>' : ''}
+-  <div class="stats">${tiles.map(([l, n, href, col, alert]) => `<a class="stat ${alert && n ? 'alert' : ''}" href="${href}"><div class="lbl"><span class="dot" style="background:${col}"></span>${esc(l)}</div><div class="num">${num(n)}</div></a>`).join('')}</div>
++  ${filtered ? '<p class="small muted" style="margin:-4px 0 12px">Date filter uses registration date (or date added) for drivers, visit date for office visits, and ban / unban dates. "Currently banned" always shows today.</p>' : ''}
++  ${groups.map(([title, tiles]) => `<div class="stat-group"><h2 class="grp">${esc(title)}</h2><div class="stats">${tiles.map(tile).join('')}</div></div>`).join('')}
+   <div class="grid g2">
+-    <div class="card"><div class="card-h"><h2>Drivers by category</h2></div><div class="card-b">
++    <div class="card"><div class="card-h"><h2>Drivers by category</h2><a class="small" href="#/drivers">Open database →</a></div><div class="card-b">
+       <div class="bars">${catRows.map((r) => `<div class="bar-row"><a href="#/drivers/${CAT_SLUG[r.k]}">${esc(CAT[r.k])}</a>
+-        <div class="bar" title="${r.active} active, ${r.inactive} inactive"><span style="width:${(r.active / maxTotal) * 100}%;background:${CAT_COLOR[r.k]}"></span><span style="width:${((r.total - r.active) / maxTotal) * 100}%;background:${CAT_COLOR[r.k]};opacity:.3"></span></div>
++        <div class="bar"><span style="width:${(r.total / maxTotal) * 100}%;background:${CAT_COLOR[r.k]}"></span></div>
+         <b class="mono" style="text-align:right">${num(r.total)}</b></div>`).join('')}</div>
+-      <div class="legend"><span><i style="background:#555"></i>Active</span><span><i style="background:#555;opacity:.3"></i>Inactive / not recorded</span></div>
+     </div></div>
+-    <div class="card"><div class="card-h"><h2>Joining pipeline</h2><a class="small" href="#/joining">Open register →</a></div><div class="card-b"><div class="bars">
+-      ${jStatus.map(([s, n]) => `<div class="bar-row"><a href="#/joining?st=${s}">${esc(JOIN[s][0])}</a><div class="bar"><span style="width:${(n / maxJ) * 100}%;background:var(--${JOIN[s][1] === 'grey' ? 'grey' : JOIN[s][1]})"></span></div><b class="mono" style="text-align:right">${num(n)}</b></div>`).join('')}
+-    </div></div></div>
++    <div class="card"><div class="card-h"><h2>Office visits by category</h2><a class="small" href="#/joining">Open register →</a></div><div class="card-b">
++      <div class="bars">${catRows.map((r) => `<div class="bar-row"><a href="#/joining/${CAT_SLUG[r.k]}">${esc(CAT[r.k])}</a>
++        <div class="bar" title="${r.joined} joined, ${r.notJoined} not joined"><span style="width:${(r.joined / maxV) * 100}%;background:var(--green)"></span><span style="width:${(r.notJoined / maxV) * 100}%;background:var(--amber);opacity:.55"></span></div>
++        <b class="mono" style="text-align:right">${num(r.visitors)}</b></div>`).join('')}</div>
++      <div class="legend"><span><i style="background:var(--green)"></i>Joined</span><span><i style="background:var(--amber);opacity:.55"></i>Not joined</span></div>
++    </div></div>
+   </div>
+   <div class="card" style="margin-top:14px"><div class="card-h"><h2>Category-wise statistics</h2>${exportButtons('export-cat-stats')}</div>
+-    <div class="tbl-wrap" style="border:0;box-shadow:none;border-radius:0 0 10px 10px"><table class="t"><thead><tr><th class="nosort">Category</th><th class="nosort">Registered</th><th class="nosort">Active</th><th class="nosort">Inactive</th><th class="nosort">In WhatsApp</th><th class="nosort">Verified</th><th class="nosort">Banned now</th><th class="nosort">Open joining</th></tr></thead>
+-    <tbody>${catRows.map((r) => `<tr class="click" data-act="go" data-href="#/drivers/${CAT_SLUG[r.k]}"><td>${catPill(r.k)}</td><td class="mono"><b>${num(r.total)}</b></td><td class="mono">${num(r.active)}</td><td class="mono">${num(r.inactive)}</td><td class="mono">${num(r.wa)}</td><td class="mono">${num(r.ver)}</td><td class="mono">${r.banned ? `<span style="color:var(--red);font-weight:700">${r.banned}</span>` : 0}</td><td class="mono">${num(r.joining)}</td></tr>`).join('')}
+-    <tr><td><b>Total</b>${drv.some((x) => (x.extra_categories || []).length) ? '<small class="muted" style="display:block">each driver once</small>' : ''}</td>${[drv.length, c(drv, (x) => x.status === 'active'), c(drv, (x) => x.status === 'inactive'), c(drv, (x) => x.whatsapp_status === 'added'), c(drv, (x) => x.verification_status === 'verified'), c(drv, (x) => x.ban_state === 'active'), catRows.reduce((s, r) => s + r.joining, 0)].map((n) => `<td class="mono"><b>${num(n)}</b></td>`).join('')}</tr></tbody></table></div></div>
++    <div class="tbl-wrap" style="border:0;box-shadow:none;border-radius:0 0 10px 10px"><table class="t"><thead><tr><th class="nosort">Category</th><th class="nosort">Registered</th><th class="nosort">Active</th><th class="nosort">In WhatsApp</th><th class="nosort">Verified</th><th class="nosort">Banned now</th><th class="nosort">Visitors not joined</th></tr></thead>
++    <tbody>${catRows.map((r) => `<tr class="click" data-act="go" data-href="#/drivers/${CAT_SLUG[r.k]}"><td>${catPill(r.k)}</td><td class="mono"><b>${num(r.total)}</b></td><td class="mono">${num(r.active)}</td><td class="mono">${num(r.wa)}</td><td class="mono">${num(r.ver)}</td><td class="mono">${r.banned ? `<span style="color:var(--red);font-weight:700">${r.banned}</span>` : 0}</td><td class="mono">${num(r.notJoined)}</td></tr>`).join('')}
++    <tr><td><b>Total</b>${drv.some((x) => (x.extra_categories || []).length) ? '<small class="muted" style="display:block">each driver once</small>' : ''}</td>${[drv.length, c(drv, (x) => x.status === 'active'), c(drv, (x) => x.whatsapp_status === 'added'), c(drv, (x) => x.verification_status === 'verified'), c(drv, (x) => x.ban_state === 'active'), c(jn, (j) => !visitJoined(j))].map((n) => `<td class="mono"><b>${num(n)}</b></td>`).join('')}</tr></tbody></table></div></div>
+   <div class="grid g2" style="margin-top:14px">
+@@ -97,3 +107,3 @@ function pageDashboard() {
+       ${pendUnbans.map((u) => `<div class="ban-card pending" style="cursor:pointer" data-act="unban-decide" data-id="${u.id}"><div class="row1"><b>${esc(u.driver_name)}</b>${pill('Unban waiting for approval', 'amber')}</div><div class="small muted">Requested by ${esc(u.requested_by_name)} · ${esc(u.reason)}</div></div>`).join('')}
+-      ${followUps.length ? `<div class="note" style="margin-top:8px"><b>${followUps.length}</b> joining follow-up${followUps.length > 1 ? 's are' : ' is'} due today or overdue. <a href="#/joining?st=followup">Show them →</a></div>` : ''}
++      ${followUps.length ? `<div class="note" style="margin-top:8px"><b>${num(followUps.length)}</b> office visitor${followUps.length > 1 ? 's need' : ' needs'} a follow-up (not joined, and not called yet or High priority). <a href="#/joining?follow=1">Show them →</a></div>` : ''}
+     </div></div>
+@@ -117,2 +127,3 @@ ACT.refresh = async (el) => withBusy(el, 'Refreshing…', async () => {
+ ACT.go = (el) => { location.hash = el.dataset.href; };
++ACT['focus-search'] = () => { const i = $('#gsearch'); if (i) { i.focus(); i.scrollIntoView({ block: 'center' }); } };
+ ACT['export-cat-stats'] = (el) => {
+@@ -120,5 +131,6 @@ ACT['export-cat-stats'] = (el) => {
+   exportRows('Category statistics', [['Category', (r) => CAT[r.k]], ['Registered', (r) => r.d.length], ['Active', (r) => r.d.filter((x) => x.status === 'active').length],
+-    ['Inactive', (r) => r.d.filter((x) => x.status === 'inactive').length], ['In WhatsApp group', (r) => r.d.filter((x) => x.whatsapp_status === 'added').length],
++    ['In WhatsApp group', (r) => r.d.filter((x) => x.whatsapp_status === 'added').length],
+     ['Verified', (r) => r.d.filter((x) => x.verification_status === 'verified').length], ['Banned now', (r) => r.d.filter((x) => x.ban_state === 'active').length],
+-    ['Open joining', (r) => S.joining.filter((j) => j.category === r.k && JOIN_OPEN.includes(j.joining_status)).length]], rows, el.dataset.fmt);
++    ['Office visitors', (r) => S.joining.filter((j) => j.category === r.k).length], ['Visitors joined', (r) => S.joining.filter((j) => j.category === r.k && visitJoined(j)).length],
++    ['Visitors not joined', (r) => S.joining.filter((j) => j.category === r.k && !visitJoined(j)).length]], rows, el.dataset.fmt);
+ };
+@@ -135,2 +147,4 @@ function filterDrivers(f, cat) {
+     if (f.ban && (f.ban === 'none' ? (d.ban_state === 'active' || d.ban_state === 'pending_verification') : f.ban === 'ever' ? !d.ban_count : d.ban_state !== f.ban)) return false;
++    if (f.dup && !dupCount(d)) return false;
++    if (f.photo && (f.photo === 'yes' ? !d.photo_file_id : d.photo_file_id)) return false;
+     if (f.staff && !staffTouchesDriver(d, f.staff)) return false;
+@@ -140,3 +154,3 @@ function filterDrivers(f, cat) {
+     }
+-    return searchHit(f.q, d.full_name, d.driver_uid, d.mobile, d.vehicle_reg_no, d.vehicle_make, d.vehicle_model);
++    return searchHit(f.q, d.full_name, d.driver_uid, d.mobile, d.vehicle_reg_no, d.vehicle_reg_no && d.vehicle_reg_no.replace(/[\s-]/g, ''), d.vehicle_make, d.vehicle_model);
+   });
+@@ -147,10 +161,11 @@ function pageDrivers(cat) {
+   const counts = Object.fromEntries(CAT_ORDER.map((k) => [k, S.drivers.filter((d) => hasCat(d, k)).length]));
++  const dups = pool.filter((d) => dupCount(d)).length;
+   S.redraw = () => { const el = $('#drv-table'); if (el) el.innerHTML = driversTable(cat); };
++  const search = `<input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search name, Driver ID, phone or vehicle number" aria-label="Search drivers">`;
+   return `<div class="ph"><div><h1>${cat ? esc(CAT[cat]) + ' drivers' : 'Driver master database'}</h1>
+-      <p>${num(pool.length)} registered · ${num(pool.filter((d) => d.status === 'active').length)} active · ${num(pool.filter((d) => d.ban_state === 'active').length)} banned now</p></div>
++      <p>${num(pool.length)} registered · ${num(pool.filter((d) => d.status === 'active').length)} active · ${num(pool.filter((d) => d.ban_state === 'active').length)} banned now${dups ? ` · <a href="#" data-act="set-f" data-k="dup" data-v="1">${num(dups)} share a phone number</a>` : ''}</p></div>
+     <div class="actions">${exportButtons('export-drivers')}${cat ? `<button class="btn" data-act="add-existing-cat" data-cat="${cat}" title="Add a driver who is already registered to ${esc(CAT[cat])}">${ICON.users} Add existing driver</button>` : ''}<button class="btn primary" data-act="new-driver">${ICON.plus} ${cat ? 'Add new driver' : 'Add driver'}</button></div></div>
+   ${cat && cat.endsWith('_parcel') ? `<p class="small muted" style="margin:-6px 0 12px">Already a Jugnoo driver in another category? Use <b>Add existing driver</b> – it keeps one record with the same Driver ID, photos, documents and history.</p>` : ''}
+-  <div class="chips"><a class="chip ${!cat ? 'on' : ''}" href="#/drivers">All <span class="n">${num(S.drivers.length)}</span></a>${CAT_ORDER.map((k) => `<a class="chip ${cat === k ? 'on' : ''}" href="#/drivers/${CAT_SLUG[k]}">${esc(CAT[k])} <span class="n">${num(counts[k])}</span></a>`).join('')}</div>
+-  <div class="filters">
+-    <input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search name, Driver ID, mobile, vehicle no., make or model" aria-label="Search drivers">
++  <div class="chips cat-chips"><a class="chip ${!cat ? 'on' : ''}" href="#/drivers">All <span class="n">${num(S.drivers.length)}</span></a>${CAT_ORDER.map((k) => `<a class="chip ${cat === k ? 'on' : ''}" href="#/drivers/${CAT_SLUG[k]}"><i class="cdot" style="background:${CAT_COLOR[k]}"></i>${esc(CAT[k])} <span class="n">${num(counts[k])}</span></a>`).join('')}</div>
++  ${foldFilters(f, `
+     ${optSel('status', f.status, [['active', 'Active'], ['inactive', 'Inactive'], ['none', 'Status not recorded']], 'Any status')}
+@@ -159,6 +174,7 @@ function pageDrivers(cat) {
+     ${optSel('ban', f.ban, [['active', 'Banned now'], ['pending_verification', 'Ban pending verification'], ['scheduled', 'Ban verified, starts later'], ['ever', 'Has any ban history'], ['none', 'Not banned']], 'Ban: any')}
++    ${optSel('dup', f.dup, [['1', 'Phone shared with another driver']], 'Duplicate phone: any')}
++    ${optSel('photo', f.photo, [['yes', 'Has driver photo'], ['no', 'No driver photo']], 'Photo: any')}
+     ${staffSelect('staff', f.staff, 'Any staff member')}
+     ${optSel('dfield', f.dfield, [['reg', 'Registration date'], ['ver', 'Verification date'], ['add', 'Date added'], ['upd', 'Last updated']], 'Date field')}
+-    ${dateRange(f, '')}${clearBtn(f)}
+-  </div>
++    ${dateRange(f, '')}${clearBtn(f)}`, search)}
+   <div id="drv-table">${driversTable(cat)}</div>`;
+@@ -170,18 +186,19 @@ function driversTable(cat) {
+   const cols = [
+-    { label: 'Driver photo', cls: 'ph-cell', get: (d) => photoBox(d, 'driver'), sort: (d) => (d.photo_file_id ? 0 : 1) },
+-    { label: 'Vehicle photo', cls: 'ph-cell', get: (d) => photoBox(d, 'vehicle'), sort: (d) => (d.vehicle_photo_file_id ? 0 : 1) },
+-    { label: 'Driver ID', get: (d) => `<span class="mono">${esc(d.driver_uid || '—')}</span>`, sort: (d) => d.driver_uid },
+-    { label: 'Driver name', cls: 'name', get: (d) => `<b>${esc(d.full_name)}</b>${driverBanBadge(d) ? `<span class="nb">${driverBanBadge(d)}</span>` : ''}`, sort: (d) => norm(d.full_name) },
+-    { label: 'Mobile number', get: (d) => `<span class="mono">${esc(d.mobile || '—')}</span>`, sort: (d) => d.mobile_digits },
+-    { label: 'Service category', get: (d) => catPills(d), sort: (d) => d.category },
+-    { label: 'Vehicle make & model', get: (d) => makeModel(d) ? esc(makeModel(d)) + (d.vehicle_colour || d.vehicle_year ? `<small class="muted" style="display:block">${esc([d.vehicle_colour, d.vehicle_year].filter(Boolean).join(' · '))}</small>` : '') : '<span class="muted">—</span>', sort: (d) => norm(makeModel(d)) },
+-    { label: 'Registration number', get: (d) => d.vehicle_reg_no ? `<span class="mono">${esc(d.vehicle_reg_no)}</span>` : '<span class="muted">—</span>', sort: (d) => d.vehicle_reg_no },
+-    { label: 'Active / Inactive', get: (d) => statusPill(d.status), sort: (d) => d.status },
+-    { label: 'WhatsApp group', get: (d) => waPill(d.whatsapp_status), sort: (d) => d.whatsapp_status },
++    { label: 'Photos', cls: 'ph-cell', get: (d) => `<span class="ph2">${photoBox(d, 'driver')}${photoBox(d, 'vehicle')}</span>`, sort: (d) => (d.photo_file_id ? 0 : 1) },
++    { label: 'Driver ID', cls: 'did', hcls: 'did', get: (d) => `<span class="mono">${esc(d.driver_uid || '—')}</span>`, sort: (d) => d.driver_uid },
++    { label: 'Driver name', cls: 'name', get: (d) => `<a class="dname" href="#/driver/${d.id}">${esc(d.full_name)}</a>${d.driver_uid ? `<small class="uid-sm mono">ID ${esc(d.driver_uid)}</small>` : ''}${driverBanBadge(d) ? `<span class="nb">${driverBanBadge(d)}</span>` : ''}${dupCount(d) ? `<span class="nb">${pill(`Phone shared with ${dupCount(d)} other${dupCount(d) > 1 ? 's' : ''}`, 'amber')}</span>` : ''}`, sort: (d) => norm(d.full_name) },
++    { label: 'Mobile', cls: 'mob', get: (d) => d.mobile ? `<span class="mob-in"><span class="mono">${esc(d.mobile)}</span>${waButton(d.mobile_digits, 'icon-btn wa')}</span>` : '<span class="muted">—</span>', sort: (d) => d.mobile_digits },
++    { label: 'Category', get: (d) => catPills(d), sort: (d) => d.category },
++    { label: 'Vehicle', get: (d) => (d.vehicle_reg_no ? `<span class="mono">${esc(d.vehicle_reg_no)}</span>` : '<span class="muted">—</span>') + (makeModel(d) ? `<small class="muted" style="display:block">${esc([makeModel(d), d.vehicle_colour, d.vehicle_year].filter(Boolean).join(' · '))}</small>` : ''), sort: (d) => d.vehicle_reg_no },
++    { label: 'Status', get: (d) => statusPill(d.status), sort: (d) => d.status },
++    { label: 'WhatsApp', get: (d) => waPill(d.whatsapp_status), sort: (d) => d.whatsapp_status },
+     { label: 'Verification', get: (d) => `${verPill(d.verification_status)}${d.verified_by_name ? `<small class="muted" style="display:block">${esc(d.verified_by_name)}${d.verification_date ? ' · ' + esc(fmtDate(d.verification_date)) : ''}</small>` : ''}`, sort: (d) => d.verification_status },
+-    { label: 'Actions', nosort: true, get: (d) => `<span class="actions nowrap"><button type="button" class="btn sm" data-act="go" data-href="#/driver/${d.id}">View</button><button type="button" class="btn sm" data-act="edit-driver-row" data-id="${d.id}">Edit</button></span>` }
++    { label: 'Actions', cls: 'act', nosort: true, get: (d) => `<span class="actions nowrap"><button type="button" class="btn sm" data-act="edit-driver-row" data-id="${d.id}" title="Edit ${esc(d.full_name)}">${ICON.edit} Edit</button></span>` }
+   ];
+-  setTimeout(() => thumbsOnScreen($('#drv-table') || document), 0); // previews of the rows on this page
+-  return tableHTML('drivers' + (cat || ''), cols, rows, { rowAttrs: (d) => `class="click" data-act="go" data-href="#/driver/${d.id}"`, empty: 'No drivers match these filters.' });
++  setTimeout(() => thumbsOnScreen($('#drv-table') || document), 0); // previews of the rows on this page only
++  return tableHTML('drivers' + (cat || ''), cols, rows, { rowAttrs: (d) => `class="click" data-act="go" data-href="#/driver/${d.id}"`, empty: 'No drivers match these filters.', cards: 'compact', sizes: [25, 50] });
+ }
++ACT['wa-open'] = (el) => { window.open(el.href, '_blank', 'noopener'); };
++ACT.jump = (el) => { const t = document.getElementById(el.dataset.to); if (t) t.scrollIntoView({ block: 'start' }); };
++ACT['toggle-filters'] = (el) => { S.ui.fOpen = !S.ui.fOpen; const box = el.closest('.filters'); if (box) box.classList.toggle('open', S.ui.fOpen); el.setAttribute('aria-expanded', S.ui.fOpen ? 'true' : 'false'); };
+ ACT['edit-driver-row'] = (el) => { const d = S.byId.get(el.dataset.id); if (d) driverForm(d); };
+@@ -208,3 +225,3 @@ function pageProfile(id) {
+       <div class="badges">${catPills(d)}${statusPill(d.status)}${waPill(d.whatsapp_status)}${verPill(d.verification_status)}${driverBanBadge(d)}</div></div></div>
+-    <div class="actions"><button class="btn" data-act="edit-driver">${ICON.edit} Edit</button>
++    <div class="actions">${waButton(d.mobile_digits, 'btn wa')}<button class="btn" data-act="edit-driver">${ICON.edit} Edit</button>
+       ${d.whatsapp_status !== 'added' ? '<button class="btn" data-act="wa-added">Mark added to WhatsApp</button>' : ''}
+@@ -215,3 +232,5 @@ function pageProfile(id) {
+   ${banner}
+-  <div class="card photos-card"><div class="card-h"><h2>Photos</h2><span class="small muted">Stored in Google Drive · only signed-in staff can see them</span></div>
++  ${dupCount(d) ? `<div class="banner amber">This phone number is also used by ${S.drivers.filter((x) => x.id !== d.id && x.mobile_digits === d.mobile_digits).map((x) => `<a href="#/driver/${x.id}"><b>${esc(x.full_name)}</b>${x.driver_uid ? ' (' + esc(x.driver_uid) + ')' : ''}</a>`).join(', ')}. Check whether it is the same person.</div>` : ''}
++  <nav class="jump" aria-label="Sections of this profile">${[['photos', 'Photos'], ['details', 'Details'], ['cats', 'Categories'], ['docs', 'Documents'], ['bans', `Bans (${bans.length})`], ['visits', `Office visits (${joins.length})`], ['activity', 'Activity']].map(([k, l]) => `<button type="button" data-act="jump" data-to="sec-${k}">${esc(l)}</button>`).join('')}</nav>
++  <div class="card photos-card" id="sec-photos"><div class="card-h"><h2>Photos</h2><span class="small muted">Stored in Google Drive · only signed-in staff can see them</span></div>
+     <div class="card-b photo-row">
+@@ -223,11 +242,14 @@ function pageProfile(id) {
+     </div></div>
+-  <div class="grid g2" style="margin-top:14px">
+-    <div class="card"><div class="card-h"><h2>Registration</h2></div><div class="card-b">${kv([
+-      ['Driver name', esc(d.full_name)], ['Driver ID / UID', esc(d.driver_uid)], ['Mobile number', esc(d.mobile)], ['Vehicle category (main)', esc(CAT[d.category])],
++  <div class="grid g2" style="margin-top:14px" id="sec-details">
++    <div class="card"><div class="card-h"><h2>Driver & registration</h2></div><div class="card-b">${kv([
++      ['Driver name', esc(d.full_name)], ['Driver ID / UID', esc(d.driver_uid)], ['Mobile number', d.mobile ? esc(d.mobile) + ' ' + waButton(d.mobile_digits, 'icon-btn wa') : ''], ['Vehicle category (main)', esc(CAT[d.category])],
+       ['Additional service categories', (d.extra_categories || []).map((c) => esc(CAT[c])).join(', ')],
+       ['Registration date', esc(fmtDate(d.registration_date))], ['Active / Inactive', statusPill(d.status)], ['HQ suspension status', esc(d.hq_suspension_status)],
+-      ['Vehicle make & model', esc(makeModel(d))], ['Vehicle registration no.', esc(d.vehicle_reg_no)],
+-      ['Vehicle colour', esc(d.vehicle_colour)], ['Model year', esc(d.vehicle_year)], ['Vehicle ownership', esc(d.vehicle_ownership)],
+       ['Added', `${esc(fmtDateTime(d.created_at))}${d.created_by_name ? ' by ' + esc(d.created_by_name) : d.source === 'import' ? ' · imported from ' + esc(d.source_sheet) + ' row ' + d.source_row : ''}`],
+       ['Last updated', `${esc(fmtDateTime(d.updated_at))}${d.updated_by_name ? ' by ' + esc(d.updated_by_name) : ''}`]])}</div></div>
++    <div class="card"><div class="card-h"><h2>Vehicle</h2></div><div class="card-b">${kv([
++      ['Vehicle registration no.', d.vehicle_reg_no ? `<span class="mono">${esc(d.vehicle_reg_no)}</span>` : ''], ['Vehicle make & model', esc(makeModel(d))],
++      ['Vehicle colour', esc(d.vehicle_colour)], ['Model year', esc(d.vehicle_year)], ['Vehicle ownership', esc(d.vehicle_ownership)]])}</div></div>
++  </div>
++  <div class="grid g2" style="margin-top:14px">
+     <div class="card"><div class="card-h"><h2>Verification & WhatsApp</h2></div><div class="card-b">${kv([
+@@ -237,5 +259,5 @@ function pageProfile(id) {
+       ['WhatsApp note', esc(d.whatsapp_note)], ['Call status', esc(d.call_status)], ['Call dates', esc(d.call_dates)], ['Office visit', esc(d.office_visit)], ['Timeline days', esc(d.timeline_days)]])}</div></div>
++    <div class="card"><div class="card-h"><h2>Staff remarks</h2></div><div class="card-b" style="white-space:pre-wrap">${d.remarks ? esc(d.remarks) : '<span class="muted">No remarks.</span>'}</div></div>
+   </div>
+-  ${d.remarks ? `<div class="card" style="margin-top:14px"><div class="card-h"><h2>Staff remarks</h2></div><div class="card-b" style="white-space:pre-wrap">${esc(d.remarks)}</div></div>` : ''}
+-  <div class="sec-title"><h2>Service categories</h2><button class="btn sm" data-act="add-cat" data-id="${d.id}">${ICON.plus} Add service category</button></div>
++  <div class="sec-title" id="sec-cats"><h2>Service categories</h2><button class="btn sm" data-act="add-cat" data-id="${d.id}">${ICON.plus} Add service category</button></div>
+   <div class="card"><div class="card-b">
+@@ -245,5 +267,5 @@ function pageProfile(id) {
+   </div></div>
+-  <div class="sec-title"><h2>Documents</h2></div>
++  <div class="sec-title" id="sec-docs"><h2>Documents</h2></div>
+   <div class="card"><div class="card-b" id="pro-docs"><div class="muted small">Loading documents…</div></div></div>
+-  <div class="sec-title"><h2>Ban history (${bans.length})</h2><button class="btn sm danger" data-act="new-ban">${ICON.plus} Record ban</button></div>
++  <div class="sec-title" id="sec-bans"><h2>Ban history (${bans.length})</h2><button class="btn sm danger" data-act="new-ban">${ICON.plus} Record ban</button></div>
+   <div id="pro-bans">${bans.length ? bans.map((b) => banCard(b, unbans.filter((u) => u.ban_id === b.id))).join('') : '<div class="note">No bans recorded for this driver.</div>'}</div>
+@@ -258,11 +280,14 @@ function pageProfile(id) {
+   ], unbans, { pageSize: 100 }) : '<div class="note">No unbans.</div>'}
+-  <div class="sec-title"><h2>Joining history (${joins.length})</h2></div>
++  <div class="sec-title" id="sec-visits"><h2>Office visit history (${joins.length})</h2></div>
+   ${joins.length ? tableHTML('pro-join', [
+-    { label: 'Visit date', get: (j) => esc(fmtDate(j.visit_date) || j.visit_date_text || ''), nosort: true },
++    { label: 'Visit date', get: (j) => esc(fmtDate(j.visit_date) || j.visit_date_text || '') || '<span class="muted">—</span>', nosort: true },
++    { label: 'Visits', get: (j) => `<b class="mono">${visitCount(j)}</b>`, nosort: true },
+     { label: 'Category', get: (j) => j.category ? catPill(j.category) : '', nosort: true },
+-    { label: 'Status', get: (j) => joinPill(j.joining_status), nosort: true },
+-    { label: 'Handled by', get: (j) => esc(j.handled_by_name || ''), nosort: true },
+-    { label: 'Remarks', cls: 'wrap', get: (j) => esc(j.remarks || ''), nosort: true }
+-  ], joins, { rowAttrs: (j) => `class="click" data-act="joining" data-id="${j.id}"`, pageSize: 100 }) : '<div class="note">No office-visit or joining record linked to this driver.</div>'}
+-  <div class="sec-title"><h2>Staff activity history</h2></div>
++    { label: 'Priority', get: (j) => priPill(j.priority), nosort: true },
++    { label: 'Called', get: (j) => yn(j.called), nosort: true },
++    { label: 'Response', cls: 'wrap', get: (j) => esc(j.response || '') || '<span class="muted">—</span>', nosort: true },
++    { label: 'Joined', get: (j) => visitJoined(j) ? pill('Yes', 'green') : pill('No', 'amber'), nosort: true },
++    { label: 'Remark', cls: 'wrap', get: (j) => esc(j.remarks || ''), nosort: true }
++  ], joins, { rowAttrs: (j) => `class="click" data-act="joining" data-id="${j.id}"`, pageSize: 100, cards: true }) : '<div class="note">No office visit recorded for this driver.</div>'}
++  <div class="sec-title" id="sec-activity"><h2>Staff activity history</h2></div>
+   <div class="card"><div class="card-b" id="pro-activity"><div class="muted small">Loading…</div></div></div>
+@@ -382,3 +407,3 @@ function pageJoining(cat) {
+   </div>
+-  <div class="filters"><input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search name, phone or Driver ID" aria-label="Search visitors">
++  ${foldFilters(f, `
+     ${optSel('cat', f.cat, catOptions().concat(noCat ? [['none', 'No category']] : []), 'All categories')}
+@@ -387,3 +412,4 @@ function pageJoining(cat) {
+     ${optSel('called', f.called, [['yes', 'Called'], ['no', 'Not called']], 'Called / not called')}
+-    ${stChip}${f.follow ? '<span class="chip on">Follow-up required <button type="button" class="x" data-act="set-f" data-k="follow" data-v="" aria-label="Remove follow-up filter">×</button></span>' : ''}${clearBtn(f)}</div>
++    ${stChip}${f.follow ? '<span class="chip on">Follow-up required <button type="button" class="x" data-act="set-f" data-k="follow" data-v="" aria-label="Remove follow-up filter">×</button></span>' : ''}${clearBtn(f)}`,
++    `<input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search name, phone or Driver ID" aria-label="Search visitors">`)}
+   <div id="join-table">${joiningTable()}</div>`;
+diff --git a/js/pages2.js b/js/pages2.js
+index 2f7f1a4..46c5ccc 100644
+--- a/js/pages2.js
++++ b/js/pages2.js
+@@ -56,4 +56,6 @@ ACT['export-unbans'] = (el) => exportRows('Unbans', [
+ const ACTION_GROUPS = [
+-  ['driver.', 'Drivers'], ['driver.verification_verified', 'Driver verified'], ['driver.whatsapp_added', 'Added to WhatsApp'],
+-  ['joining.', 'Joining register'], ['ban.', 'Bans'], ['evidence.', 'Evidence'], ['file.', 'Documents'], ['photo.', 'Photos'], ['unban.', 'Unbans'], ['staff.', 'Staff'], ['settings.', 'Settings'], ['vehicle_model.', 'Vehicle models'], ['import.', 'Imports']
++  ['driver.created', 'Driver added'], ['driver.updated', 'Driver information edited'], ['photo.driver', 'Driver photo updated'], ['photo.vehicle', 'Vehicle photo updated'],
++  ['driver.verification_', 'Verification status changed'], ['ban.created', 'Ban applied'], ['unban|ban.unbanned', 'Unban processed'], ['joining.', 'Office visit record updated'],
++  ['driver.', 'All driver changes'], ['driver.verification_verified', 'Driver verified'], ['driver.whatsapp_added', 'Added to WhatsApp'],
++  ['ban.', 'Bans'], ['evidence.', 'Evidence'], ['file.', 'Documents'], ['photo.', 'Photos'], ['unban.', 'Unbans'], ['staff.', 'Staff'], ['settings.', 'Settings'], ['vehicle_model.', 'Vehicle models'], ['import.', 'Imports']
+ ];
+@@ -65,3 +67,3 @@ function pageActivity() {
+     <div class="actions">${exportButtons('export-activity')}</div></div>
+-  <div class="filters"><input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search driver or details" aria-label="Search activity">
++  <div class="filters"><input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search driver name, Driver ID or details" aria-label="Search activity">
+     ${staffSelect('staff', f.staff)}${optSel('grp', f.grp, ACTION_GROUPS, 'All actions')}${dateRange(f)}</div>
+@@ -81,3 +83,8 @@ async function afterActivity() {
+ function filterActivity(f) {
+-  return (S.activity || []).filter((a) => (!f.staff || a.actor_id === f.staff) && (!f.grp || a.action.startsWith(f.grp)) && searchHit(f.q, a.entity_label, a.summary));
++  return (S.activity || []).filter((a) => (!f.staff || a.actor_id === f.staff) && (!f.grp || f.grp.split('|').some((g) => a.action.startsWith(g))) && searchHit(f.q, a.entity_label, a.summary, actDriverUid(a)));
++}
++const actDriverUid = (a) => (a.driver_id && S.byId.has(a.driver_id) ? S.byId.get(a.driver_id).driver_uid || '' : '');
++function actDriverUidCell(a) {
++  const u = actDriverUid(a);
++  return u ? `<a class="mono" href="#/driver/${a.driver_id}">${esc(u)}</a>` : '<span class="muted">—</span>';
+ }
+@@ -115,2 +122,3 @@ function drawActivity() {
+     { label: 'Action', get: (a) => esc(ACTION_LABEL[a.action] || a.action), sort: (a) => a.action },
++    { label: 'Driver ID', get: actDriverUidCell, sort: actDriverUid },
+     { label: 'Record', get: (a) => a.driver_id && S.byId.has(a.driver_id) ? `<a href="#/driver/${a.driver_id}">${esc(a.entity_label || '')}</a>` : esc(a.entity_label || ''), sort: (a) => a.entity_label },
+@@ -120,3 +128,3 @@ function drawActivity() {
+ ACT['export-activity'] = (el) => exportRows('Activity log', [['When', (a) => fmtDateTime(a.at)], ['Staff', (a) => a.actor_name], ['Action', (a) => ACTION_LABEL[a.action] || a.action],
+-  ['Record', (a) => a.entity_label], ['Details', (a) => a.summary], ['Changes', (a) => a.changes ? JSON.stringify(a.changes) : '']], filterActivity(F('activity')), el.dataset.fmt);
++  ['Driver ID', actDriverUid], ['Record', (a) => a.entity_label], ['Details', (a) => a.summary], ['Changes', (a) => a.changes ? JSON.stringify(a.changes) : '']], filterActivity(F('activity')), el.dataset.fmt);
+ 
+diff --git a/styles.css b/styles.css
+index 101100b..8cea500 100644
+--- a/styles.css
++++ b/styles.css
+@@ -353 +353,56 @@ button[data-busy]{cursor:progress;opacity:.85}
+ }
++/* Dashboard, driver list and profile (Dec 2026 update) */
++.quick{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin:0 0 16px}
++.qbtn{display:flex;align-items:center;gap:10px;height:48px;padding:0 14px;border:1px solid var(--line);border-radius:var(--r);background:#fff;font:inherit;font-size:14.5px;font-weight:600;color:var(--ink);cursor:pointer;box-shadow:var(--shadow);text-align:left}
++.qbtn:hover{border-color:#cfd4db}
++.qbtn svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
++.qbtn.primary{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
++.qbtn.primary:hover{background:#e89a00}
++.stat-group{margin-bottom:6px}
++.stat-group h2.grp{font-size:12.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:4px 0 8px}
++.stat-group .stats{margin-bottom:14px}
++.cat-chips .cdot{width:8px;height:8px;border-radius:50%;display:inline-block}
++.chip.on .cdot{box-shadow:0 0 0 2px #fff}
++.ph2{display:flex;gap:6px}
++.t td.ph-cell{width:auto}
++a.dname{color:var(--ink);font-weight:600;text-decoration:none}
++a.dname:hover{text-decoration:underline}
++.mob-in{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
++.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:8px;border:1px solid var(--line);background:#fff;color:var(--ink);text-decoration:none;flex:none}
++.icon-btn span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
++.icon-btn svg,.btn.wa svg{width:17px;height:17px;fill:none;stroke:#128c4a;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
++.icon-btn.wa:hover,.btn.wa:hover{border-color:#9bd3b3;background:#f2fbf6}
++.t-foot .ps{margin-left:14px;display:inline-flex;align-items:center;gap:6px}
++.t-foot .ps select{height:30px;padding:0 6px;border:1px solid var(--line);border-radius:7px;background:#fff;font:inherit}
++.fold-btn{display:none}
++.fold-btn .n{background:var(--ink);color:#fff;border-radius:999px;padding:0 7px;font-size:12px}
++.fold-btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
++.jump{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
++.jump button{height:32px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:#fff;font:inherit;font-size:13.5px;font-weight:550;cursor:pointer;color:var(--ink)}
++.jump button:hover{border-color:#cfd4db;background:#fafbfc}
++.upd-pill{font-size:12px;background:var(--blue-bg);color:var(--blue);border-radius:999px;padding:3px 10px;margin-right:10px;font-weight:600}
++[id^="sec-"]{scroll-margin-top:12px}
++@media (max-width:640px){
++  .quick{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
++  .qbtn{height:46px;font-size:14px;padding:0 10px}
++  .fold-btn{display:inline-flex;flex:1 1 100%}
++  .filters.fold:not(.open)>:not(input[type=search]):not(.fold-btn){display:none}
++  .jump{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}
++  .jump button{flex:none}
++  .t-foot{flex-wrap:wrap;gap:8px}.t-foot .ps{margin-left:0;display:flex;margin-top:6px}
++  /* compact driver cards */
++  .t.t-cards.compact tr{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;row-gap:3px;padding:12px}
++  .t.t-cards.compact td{grid-column:2;justify-content:flex-start;text-align:left;font-size:13.5px}
++  .t.t-cards.compact td::before{min-width:84px;font-size:12px}
++  .t.t-cards.compact td.ph-cell{grid-row:1 / span 4;grid-column:1;padding:0;align-items:flex-start}
++  .t.t-cards.compact td.ph-cell::before,.t.t-cards.compact td.name::before{display:none}
++  .t.t-cards.compact td.ph-cell .ph2{flex-direction:column}
++  .t.t-cards.compact td.name{grid-column:2;font-size:16px;padding:0}
++  .t.t-cards.compact td.act{grid-column:1 / -1}
++  .t.t-cards.compact td.act .actions{display:flex;width:100%;gap:8px}.t.t-cards.compact td.act .btn{flex:1}
++}
++.stat-group .stats{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}
++.filters input[type=search]{min-width:300px;max-width:420px}
++@media (max-width:640px){.filters input[type=search]{min-width:0}.t.t-cards.compact td.name{grid-row:1}}
++.t td.name small.uid-sm{display:none;color:var(--muted);font-size:12.5px}
++@media (max-width:1340px){.t th.did,.t td.did{display:none!important}.t td.name small.uid-sm{display:block}}
