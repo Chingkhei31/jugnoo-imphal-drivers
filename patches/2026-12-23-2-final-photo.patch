@@ -1,0 +1,235 @@
+diff --git a/index.html b/index.html
+index be21283..8f0ac6f 100644
+--- a/index.html
++++ b/index.html
+@@ -17,5 +17,5 @@
+ <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+ <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+-<link rel="stylesheet" href="styles.css?v=2026-12-23.1">
++<link rel="stylesheet" href="styles.css?v=2026-12-23.2">
+ </head>
+ <body>
+@@ -24,13 +24,13 @@
+ <div class="toasts" id="toasts" aria-live="polite"></div>
+ 
+-<script src="config.js?v=2026-12-23.1"></script>
+-<script src="js/api.js?v=2026-12-23.1"></script>
+-<script src="js/core.js?v=2026-12-23.1"></script>
+-<script src="js/uploads.js?v=2026-12-23.1"></script>
+-<script src="js/forms.js?v=2026-12-23.1"></script>
+-<script src="js/docs.js?v=2026-12-23.1"></script>
+-<script src="js/pages.js?v=2026-12-23.1"></script>
+-<script src="js/pages2.js?v=2026-12-23.1"></script>
+-<script src="js/main.js?v=2026-12-23.1"></script>
++<script src="config.js?v=2026-12-23.2"></script>
++<script src="js/api.js?v=2026-12-23.2"></script>
++<script src="js/core.js?v=2026-12-23.2"></script>
++<script src="js/uploads.js?v=2026-12-23.2"></script>
++<script src="js/forms.js?v=2026-12-23.2"></script>
++<script src="js/docs.js?v=2026-12-23.2"></script>
++<script src="js/pages.js?v=2026-12-23.2"></script>
++<script src="js/pages2.js?v=2026-12-23.2"></script>
++<script src="js/main.js?v=2026-12-23.2"></script>
+ </body>
+ </html>
+diff --git a/js/core.js b/js/core.js
+index 1ab1a27..daaab4d 100644
+--- a/js/core.js
++++ b/js/core.js
+@@ -498,5 +498,10 @@ function openViewer(list, i, urls, onRemove, { extras = [] } = {}) {
+     const hasOpt = !!(e.has_optimised || e.optimised_drive_file_id);
+     const version = hasOpt && !wantOrig ? 'optimised' : 'original';
+-    const sizes = hasOpt ? `${version === 'optimised' ? 'Showing the optimised copy' : 'Showing the original'} · original ${esc(fileSize(e.size_bytes))}${e.width && e.height ? ' (' + e.width + '×' + e.height + ')' : ''} · optimised ${esc(fileSize(e.optimised_size))}${e.thumbnail_size ? ' · thumbnail ' + esc(fileSize(e.thumbnail_size)) : ''} · ` : (e.size_bytes ? esc(fileSize(e.size_bytes)) + ' · ' : '');
++    const dims = e.width && e.height ? ' · ' + e.width + '×' + e.height : '';
++    const sizes = hasOpt ? `${version === 'optimised' ? 'Showing the optimised copy' : 'Showing the original'} · original ${esc(fileSize(e.size_bytes))}${e.width && e.height ? ' (' + e.width + '×' + e.height + ')' : ''} · optimised ${esc(fileSize(e.optimised_size))}${e.thumbnail_size ? ' · thumbnail ' + esc(fileSize(e.thumbnail_size)) : ''} · `
++      : e.original_size ? (e.original_size > e.size_bytes
++        ? `Original ${esc(fileSize(e.original_size))} → stored ${esc(fileSize(e.size_bytes))} (${Math.round((1 - e.size_bytes / e.original_size) * 100)}% saved)${dims} · `
++        : `Stored as uploaded, ${esc(fileSize(e.size_bytes))} (0% saved)${dims} · `)
++        : (e.size_bytes ? esc(fileSize(e.size_bytes)) + ' · ' : '');
+     const more = extras.map((x, n) => (!x.show || x.show(e)) ? `<button class="btn sm" data-extra="${n}">${esc(x.label)}</button>` : '').join('');
+     const head = `<div class="viewer-top"><div><b>${esc(e.evidence_type || e.doc_type)}</b>${e.is_main ? ' <span class="pill green">Main photo</span>' : ''} · ${esc(e.file_name)}<div class="small" style="color:#b9c0cc">${sizes}Uploaded ${esc(fmtDateTime(e.uploaded_at))} by ${esc(e.uploaded_by_name || staffName(e.uploaded_by))}${e.note ? ' · ' + esc(e.note) : ''}</div></div>
+diff --git a/js/docs.js b/js/docs.js
+index e1718be..ecc1b0f 100644
+--- a/js/docs.js
++++ b/js/docs.js
+@@ -122,5 +122,5 @@ function photoUploadForm(d, slot) {
+       ${isDriver ? '' : `<label class="switch full"><input type="checkbox" name="make_primary" ${hasMain ? '' : 'checked'}><span><b>Show this as the main vehicle photo</b><br><span class="small muted">The main photo is the one shown in the driver list. If you choose several photos, the first one becomes the main photo.</span></span></label>`}
+       <div class="full note">${isDriver ? `Saved in the driver's <b>Driver Profile Photo</b> folder in Google Drive.${hasMain ? ' The earlier photo is kept in the upload history.' : ''}` : 'Saved in the driver\'s <b>Vehicle Photo</b> folder in Google Drive. Earlier vehicle photos stay.'}
+-        Three versions are kept: the <b>original</b> exactly as chosen, a high-quality <b>optimised</b> copy for viewing, and a small <b>thumbnail</b> for lists. Only signed-in staff can see them.</div>
++        Photos of 1 MB or more are compressed on this device to save space (about 40–50% smaller, without losing clarity of faces, the vehicle or the number plate); smaller photos are stored as uploaded. Only the final photo and a small thumbnail are stored. Only signed-in staff can see them.</div>
+     </form>`,
+     footer: `<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>${isDriver && hasMain ? 'Replace photo' : 'Upload'}</button>`
+diff --git a/js/main.js b/js/main.js
+index 524ceaa..936d227 100644
+--- a/js/main.js
++++ b/js/main.js
+@@ -221,5 +221,5 @@ async function start() {
+ // The version of this copy of the app. When a new version is published, change it here,
+ // in version.json and in every ?v= in index.html, all to the same value.
+-const APP_VERSION = '2026-12-23.1';
++const APP_VERSION = '2026-12-23.2';
+ const UPDATE_KEY = 'jdms_update_try';
+ let updateTimer = null;
+diff --git a/js/pages2.js b/js/pages2.js
+index 943e69d..2acf410 100644
+--- a/js/pages2.js
++++ b/js/pages2.js
+@@ -148,5 +148,4 @@ function pageQuality() {
+     </div></div>
+   </div>
+-  ${isManager() ? '<div class="card" style="margin-top:14px"><div class="card-h"><h2>Optimised copies of older photos</h2></div><div class="card-b" id="photo-copies"><div class="muted small">Checking photos…</div></div></div>' : ''}
+   <div class="sec-title"><h2>Missing or unusual information</h2></div>
+   <div class="chips">${checks.map(([k, l, list]) => `<button class="chip ${f.check === k ? 'on' : ''}" data-act="set-f" data-k="check" data-v="${f.check === k ? '' : k}">${esc(l)} <span class="n">${list.length}</span></button>`).join('')}</div>
+@@ -197,5 +196,4 @@ async function fillPhotoCopies() {
+ 
+ async function afterQuality() {
+-  fillPhotoCopies();
+   const inp = $('#imp-file');
+   if (inp) {
+diff --git a/js/uploads.js b/js/uploads.js
+index 54a909c..b49f441 100644
+--- a/js/uploads.js
++++ b/js/uploads.js
+@@ -1,13 +1,17 @@
+ /* uploads.js: photo compression and the Uploads panel.
+-   Driver and vehicle photos are kept three times in Google Drive:
+-     Original  – the photo exactly as it was chosen (never changed or replaced)
+-     Optimised – a high-quality copy for normal viewing (made on this device)
+-     Thumbnail – a small copy for lists
++   Driver and vehicle photos: only the final picture and a small thumbnail are stored in Google Drive.
++     Under 1 MB  – stored exactly as uploaded.
++     1 MB or more – compressed on this device, aiming for 40-50% smaller. Clarity comes first: the
++                    quality never goes below a safe level, even if that saves less.
+    Uploads run in the panel at the bottom of the screen, so staff can keep working.
+    Progress counts only bytes that Google Drive has confirmed. */
+ 'use strict';
+ 
+-const PHOTO_OPT_MAX = 2560;    // longest side of the optimised copy, in pixels (faces and number plates stay sharp)
+-const PHOTO_OPT_Q = 0.88;      // JPEG quality of the optimised copy
++const PHOTO_OPT_MAX = 2560;    // older photos only: longest side of an optimised copy
++const PHOTO_OPT_Q = 0.88;
++const COMPRESS_FROM = 1024 * 1024;  // photos under 1 MB are stored as uploaded
++const PHOTO_MAX_SIDE = 4096;        // full resolution is kept up to this (a 12 MP phone photo is 4000 px)
++const PHOTO_QUALITIES = [0.92, 0.9, 0.88, 0.86, 0.84, 0.82]; // best first; 0.82 is the lowest allowed (faces and number plates stay clear)
++const PHOTO_TARGET = 0.6;           // aim: stored size at most 60% of the original (40% or more saved)
+ const PHOTO_THUMB_MAX = 320;   // longest side of the thumbnail file
+ const PHOTO_THUMB_Q = 0.8;
+@@ -55,4 +59,50 @@ function shrinkTo(canvas, max) {
+ const canvasBlob = (c, q) => new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('This device could not compress the photo.'))), 'image/jpeg', q));
+ 
++// The picture to store, its thumbnail and list preview. Under 1 MB: the photo exactly as uploaded.
++// 1 MB or more: the best JPEG quality that saves 40% or more (and never below the lowest allowed quality);
++// if compressing would not really help, the photo is stored as uploaded. Orientation is fixed from the
++// camera's information, and the shape (aspect ratio) is never changed.
++async function compressPhoto(file) {
++  const small = file.size < COMPRESS_FROM;
++  let img = null;
++  try { img = await decodePhoto(file); } catch (_) { img = null; }
++  if (!img) return { final: file, compressed: false, why: small ? 'small' : 'unreadable', thumb: null, preview: null, width: null, height: null };
++  const canvases = [];
++  try {
++    const { w, h } = img;
++    const k = Math.min(1, PHOTO_MAX_SIDE / Math.max(w, h));
++    const big = k < 1 ? shrinkTo(canvasOf(img.src, w, h), PHOTO_MAX_SIDE) : canvasOf(img.src, w, h);
++    canvases.push(big);
++    img.close(); img = null;
++    let final = file, compressed = false, why = 'small', quality = null;
++    if (!small) {
++      let best = null;
++      for (const q of PHOTO_QUALITIES) {
++        const b = await canvasBlob(big, q);
++        best = { blob: b, q };
++        if (b.size <= file.size * PHOTO_TARGET) break; // highest quality that reaches the target
++      }
++      const usable = best.blob.size < file.size * 0.9 || !SHOWABLE.test(file.type || ''); // a HEIC is always turned into a JPG
++      if (usable && best.blob.size < file.size) { final = best.blob; compressed = true; quality = best.q; why = ''; }
++      else why = 'no-gain';
++    }
++    const th = shrinkTo(big, PHOTO_THUMB_MAX); canvases.push(th);
++    let thumb = await canvasBlob(th, PHOTO_THUMB_Q);
++    if (thumb.size > 300000) thumb = await canvasBlob(th, 0.6);
++    const pv = shrinkTo(th, 160); canvases.push(pv);
++    let preview = pv.toDataURL('image/jpeg', 0.72);
++    if (preview.length > 38000) preview = pv.toDataURL('image/jpeg', 0.5);
++    if (preview.length > 38000) preview = null;
++    return { final, compressed, why, quality, thumb, preview, width: Math.round(w * k), height: Math.round(h * k) };
++  } catch (e) {
++    console.warn('compress', e);
++    return { final: file, compressed: false, why: 'unreadable', thumb: null, preview: null, width: null, height: null };
++  } finally {
++    if (img) try { img.close(); } catch (_) { /* already closed */ }
++    canvases.forEach((c) => { c.width = 0; c.height = 0; }); // the working pictures are removed at once
++  }
++}
++const jpgName = (name) => String(name || 'photo').replace(/\.[A-Za-z0-9]{1,5}$/, '') + '.jpg';
++
+ // Optimised copy, thumbnail and list preview of one photo. Returns null when this
+ // browser cannot open the photo (for example HEIC on some phones): only the original is saved then.
+@@ -119,4 +169,8 @@ async function runUpload(job) {
+     else await runFileUpload(job);
+     job.stage = 'done';
++    // nothing of the photo is kept on this device after Google Drive has it
++    job.name = job.backfill ? job.backfill.file_name : job.file.name;
++    job.prep = null; job.preview = null; job.session = null; job.parts = {};
++    if (job.file) job.file = { name: job.file.name, size: job.file.size };
+     if (job.group.onSuccess) try { job.group.onSuccess(job.result, job); } catch (e) { console.error(e); }
+   } catch (e) {
+@@ -160,11 +214,15 @@ async function runFileUpload(job) {
+     if (job.photo) {
+       setStage(job, 'compressing');
+-      job.prep = await preparePhoto(f);
+-      if (job.prep) {
+-        job.preview = job.prep.preview;
+-        job.note = `Original ${fileSize(f.size)} · optimised ${fileSize(job.prep.optimised.size)}` +
+-          (job.prep.note ? ' (already small, kept as it is)' : (job.prep.optimised.size < f.size ? ` (${Math.round((1 - job.prep.optimised.size / f.size) * 100)}% smaller)` : '')) +
+-          ` · thumbnail ${fileSize(job.prep.thumb.size)} · ${job.prep.width}×${job.prep.height}`;
+-      } else job.note = 'This device cannot open this photo type, so only the original is saved. Google Drive makes its own preview.';
++      const c = await compressPhoto(f);
++      job.prep = c;
++      job.preview = c.preview;
++      const fin = c.final.size;
++      job.saving = { original: f.size, stored: fin };
++      job.note = c.compressed
++        ? `Original ${fileSize(f.size)} → stored ${fileSize(fin)} · ${Math.round((1 - fin / f.size) * 100)}% saved`
++        : c.why === 'small' ? `${fileSize(f.size)} · under 1 MB, stored as uploaded · 0% saved`
++          : c.why === 'no-gain' ? `${fileSize(f.size)} · already well compressed, stored as uploaded so it stays clear · 0% saved`
++            : `${fileSize(f.size)} · this device cannot open this photo type, so it is stored as uploaded · 0% saved`;
++      if (c.width) job.note += ` · ${c.width}×${c.height}`;
+     } else if (/^image\//i.test(f.type || '')) job.preview = await makeThumb(f);
+     job.prepared = true;
+@@ -181,13 +239,15 @@ async function runFileUpload(job) {
+     return;
+   }
+-  const blobs = { file: f, original: f };
+-  if (job.prep) blobs.optimised = job.prep.optimised;
+-  job.total = f.size + (job.prep ? job.prep.optimised.size : 0);
++  // photos: only the final picture goes up (compressed, or as uploaded when under 1 MB)
++  const upBlob = job.photo ? job.prep.final : f;
++  const blobs = { file: upBlob };
++  job.total = upBlob.size;
+   setStage(job, 'uploading');
+   if (!job.session) {
+-    const startArgs = Object.assign(meta, { size: f.size, explicit_finish: true, client_key: job.key });
++    const startArgs = Object.assign(meta, { size: upBlob.size, explicit_finish: true, client_key: job.key });
+     if (job.photo) {
+-      startArgs.versions = true;
+-      if (job.prep) startArgs.optimised = { size: job.prep.optimised.size, mime_type: job.prep.optimised.type || 'image/jpeg' };
++      startArgs.final_photo = true;
++      startArgs.original_size = f.size;
++      if (job.prep.compressed) { startArgs.file_name = jpgName(f.name); startArgs.mime_type = 'image/jpeg'; }
+     }
+     job.session = await api('uploadStart', startArgs);
+@@ -197,5 +257,5 @@ async function runFileUpload(job) {
+   setStage(job, 'processing');
+   const fin = { upload_id: job.session.upload_id };
+-  if (job.prep) Object.assign(fin, { thumb_data: await blobToBase64(job.prep.thumb), width: job.prep.width, height: job.prep.height });
++  if (job.photo && job.prep.thumb) Object.assign(fin, { thumb_data: await blobToBase64(job.prep.thumb), width: job.prep.width, height: job.prep.height });
+   if (job.preview) fin.thumb = job.preview;
+   const res = await api('uploadFinish', fin);
+@@ -298,5 +358,5 @@ function drawUploads() {
+ }
+ function jobHTML(j) {
+-  const name = j.backfill ? j.backfill.file_name : j.file.name;
++  const name = j.name || (j.backfill ? j.backfill.file_name : j.file.name);
+   const pct = j.total ? Math.min(100, Math.round(j.sent / j.total * 100)) : (j.stage === 'done' ? 100 : 0);
+   const stIdx = STAGES.findIndex(([k]) => k === j.stage);
