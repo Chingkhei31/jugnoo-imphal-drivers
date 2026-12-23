@@ -7,7 +7,7 @@
 const SESSION_KEY = 'jdms_session_v1';
 const SMALL_UPLOAD = 5 * 1024 * 1024; // larger files are sent in pieces
 const READ_ACTIONS = new Set(['ping', 'whoami', 'bootstrap', 'activity', 'driverExtras', 'joiningFiles', 'joiningExtras', 'banFiles', 'banEvidence',
-  'allFiles', 'importBatches', 'importRows', 'fileData', 'fileChunk', 'thumbs', 'photoThumbs', 'driverPhotos']);
+  'allFiles', 'importBatches', 'importRows', 'fileData', 'fileChunk', 'thumbs', 'photoThumbs', 'driverPhotos', 'photosWithoutVersions']);
 
 const Session = {
   token: null,
@@ -106,56 +106,28 @@ async function makeThumb(file, max = 160) {
   } catch (_) { return null; } // e.g. a HEIC photo this browser cannot open: the backend uses Google Drive's picture
 }
 
-// ---------------------------------------------------------------- upload one file into Drive
-// target: { kind: 'ban_evidence', ban_id } | { kind: 'driver_document', driver_id } | { kind: 'joining_document', joining_id }
-// extra: { make_primary } for vehicle photos
-async function uploadToDrive(target, file, docType, note, onProgress, extra = {}) {
-  const meta = Object.assign({}, target, { doc_type: docType, file_name: file.name, mime_type: file.type || '', note: note || null }, extra);
-  // a small preview made here, so lists and ban evidence show pictures at once
-  const thumb = /^image\//i.test(file.type || '') ? await makeThumb(file) : null;
-  if (thumb) meta.thumb = thumb;
-  const tick = (n) => { if (onProgress) onProgress(Math.min(1, n / Math.max(file.size, 1))); };
-  if (file.size <= SMALL_UPLOAD) {
-    tick(0);
-    const rec = await api('uploadFile', Object.assign(meta, { data: await blobToBase64(file) }));
-    tick(file.size);
-    if (thumb) photoThumbs.set(rec.id, thumb);
-    return rec;
-  }
-  const start = await api('uploadStart', Object.assign(meta, { size: file.size }));
-  let off = 0;
-  while (off < file.size) {
-    const part = file.slice(off, off + start.chunk_bytes);
-    let res;
-    for (let attempt = 0; ; attempt++) {
-      try { res = await api('uploadChunk', { upload_id: start.upload_id, offset: off, data: await blobToBase64(part) }); break; }
-      catch (e) { if (attempt >= 2 || /expired|another staff|out of range/i.test(e.message)) throw e; await sleep(1500); }
-    }
-    if (res.done) { tick(file.size); if (thumb) photoThumbs.set(res.file.id, thumb); return res.file; }
-    off = res.received;
-    tick(off);
-  }
-  throw new Error('The upload did not finish. Please try again.');
-}
+// Uploads (with live progress and photo copies) are in uploads.js
 
 // ---------------------------------------------------------------- read a file back from Drive (through the backend)
-const blobCache = new Map(); // file id -> object URL
-async function fileBlobUrl(f, onProgress) {
-  if (blobCache.has(f.id)) return blobCache.get(f.id);
-  const info = await api('fileData', { file_id: f.id });
+const blobCache = new Map(); // file id (+ copy) -> object URL
+// version: 'original' (default), or 'optimised' / 'thumbnail' for driver and vehicle photos
+async function fileBlobUrl(f, onProgress, version = 'original') {
+  const ck = version === 'original' ? f.id : f.id + ':' + version;
+  if (blobCache.has(ck)) return blobCache.get(ck);
+  const info = await api('fileData', { file_id: f.id, version });
   let blob;
   if (!info.chunked) blob = new Blob([base64ToBytes(info.data)], { type: safeType(info.mime) });
   else {
     const parts = [];
     for (let s = 0; s < info.size; s += info.chunk_bytes) {
-      const c = await api('fileChunk', { file_id: f.id, start: s });
+      const c = await api('fileChunk', { file_id: f.id, start: s, version });
       parts.push(base64ToBytes(c.data));
       if (onProgress) onProgress(Math.min(1, (s + c.length) / info.size));
     }
     blob = new Blob(parts, { type: safeType(info.mime) });
   }
   const url = URL.createObjectURL(blob);
-  blobCache.set(f.id, url);
+  blobCache.set(ck, url);
   return url;
 }
 const thumbCache = new Map();

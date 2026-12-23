@@ -65,7 +65,7 @@ const ACTION_LABEL = {
   'staff.created': 'Staff added', 'staff.updated': 'Staff changed', 'staff.login_linked': 'Staff login created',
   'staff.login_reset': 'Staff login reset', 'settings.updated': 'Settings changed', 'import.completed': 'Spreadsheet imported',
   'file.uploaded': 'Document uploaded', 'file.removed': 'Document removed',
-  'photo.driver': 'Driver photo', 'photo.vehicle': 'Vehicle photo',
+  'photo.driver': 'Driver photo', 'photo.vehicle': 'Vehicle photo', 'photo.optimised': 'Photo copies created',
   'vehicle_model.added': 'Vehicle model added', 'vehicle_model.updated': 'Vehicle model changed'
 };
 
@@ -489,14 +489,19 @@ function evidenceGrid(list, urls) {
 // Full-screen preview with download. onRemove(file) is offered to Admins for documents.
 // extras: [{ label, show(file) → bool, run(file, close) }] – more buttons in the top bar
 function openViewer(list, i, urls, onRemove, { extras = [] } = {}) {
-  let cur = i;
-  const show = async (k) => {
+  let cur = i, wantOrig = false;
+  const show = async (k, keepMode) => {
+    if (!keepMode) wantOrig = false;
     cur = k;
     const e = list[k];
+    // driver and vehicle photos open as the optimised copy; the original is one tap away
+    const hasOpt = !!(e.has_optimised || e.optimised_drive_file_id);
+    const version = hasOpt && !wantOrig ? 'optimised' : 'original';
+    const sizes = hasOpt ? `${version === 'optimised' ? 'Showing the optimised copy' : 'Showing the original'} · original ${esc(fileSize(e.size_bytes))}${e.width && e.height ? ' (' + e.width + '×' + e.height + ')' : ''} · optimised ${esc(fileSize(e.optimised_size))}${e.thumbnail_size ? ' · thumbnail ' + esc(fileSize(e.thumbnail_size)) : ''} · ` : (e.size_bytes ? esc(fileSize(e.size_bytes)) + ' · ' : '');
     const more = extras.map((x, n) => (!x.show || x.show(e)) ? `<button class="btn sm" data-extra="${n}">${esc(x.label)}</button>` : '').join('');
-    const head = `<div class="viewer-top"><div><b>${esc(e.evidence_type || e.doc_type)}</b>${e.is_main ? ' <span class="pill green">Main photo</span>' : ''} · ${esc(e.file_name)}<div class="small" style="color:#b9c0cc">${e.size_bytes ? esc(fileSize(e.size_bytes)) + ' · ' : ''}Uploaded ${esc(fmtDateTime(e.uploaded_at))} by ${esc(e.uploaded_by_name || staffName(e.uploaded_by))}${e.note ? ' · ' + esc(e.note) : ''}</div></div>
+    const head = `<div class="viewer-top"><div><b>${esc(e.evidence_type || e.doc_type)}</b>${e.is_main ? ' <span class="pill green">Main photo</span>' : ''} · ${esc(e.file_name)}<div class="small" style="color:#b9c0cc">${sizes}Uploaded ${esc(fmtDateTime(e.uploaded_at))} by ${esc(e.uploaded_by_name || staffName(e.uploaded_by))}${e.note ? ' · ' + esc(e.note) : ''}</div></div>
       ${list.length > 1 ? `<button class="btn sm" data-k="${(k - 1 + list.length) % list.length}">‹</button><span class="small">${k + 1} / ${list.length}</span><button class="btn sm" data-k="${(k + 1) % list.length}">›</button>` : ''}
-      ${more}<button class="btn sm" data-dl>${ICON.dl} Download</button>${onRemove && e.kind !== 'ban_evidence' && isAdmin() ? '<button class="btn sm danger" data-rm>Remove</button>' : ''}<button class="x" data-x aria-label="Close">×</button></div>`;
+      ${more}${hasOpt ? `<button class="btn sm" data-orig>${wantOrig ? 'View optimised copy' : 'View original (full quality)'}</button>` : ''}<button class="btn sm" data-dl>${ICON.dl} ${hasOpt ? 'Download original' : 'Download'}</button>${onRemove && e.kind !== 'ban_evidence' && isAdmin() ? '<button class="btn sm danger" data-rm>Remove</button>' : ''}<button class="x" data-x aria-label="Close">×</button></div>`;
     v.innerHTML = head + `<div class="viewer-body"><div style="color:#fff;text-align:center"><div class="spin"></div><div id="vprog" class="small">Opening the file from Google Drive…</div></div></div>`;
     const big = e.size_bytes > 40 * 1024 * 1024 && !/^image\//.test(e.mime_type || '');
     if (big) {
@@ -505,15 +510,15 @@ function openViewer(list, i, urls, onRemove, { extras = [] } = {}) {
     }
     let url;
     try {
-      url = await fileBlobUrl(e, (p) => { const el = v.querySelector('#vprog'); if (el) el.textContent = `Opening… ${Math.round(p * 100)}%`; });
+      url = await fileBlobUrl(e, (p) => { const el = v.querySelector('#vprog'); if (el) el.textContent = `Opening… ${Math.round(p * 100)}%`; }, version);
     } catch (err) {
       if (cur === k) v.querySelector('.viewer-body').innerHTML = `<p style="color:#fff">Could not open the file: ${esc(errMsg(err))}</p>`;
       return;
     }
-    if (cur !== k || !v.isConnected) return;
+    if (cur !== k || !v.isConnected || (hasOpt && version !== (wantOrig ? 'original' : 'optimised'))) return;
     const m = e.mime_type || '';
     let inner = `<p style="color:#fff;text-align:center">This type of file cannot be shown here.<br>Use <b>Download</b> to open it on this device.</p>`;
-    if (isImg(e)) inner = `<img src="${esc(url)}" alt="${esc(e.file_name)}">`;
+    if (isImg(e) || version === 'optimised') inner = `<img src="${esc(url)}" alt="${esc(e.file_name)}">`;
     else if (m === 'application/pdf') inner = `<iframe src="${esc(url)}" title="${esc(e.file_name)}"></iframe><p class="small" style="color:#b9c0cc;margin:6px 0 0">If the PDF does not show on this phone, use Download.</p>`;
     else if (/^video\/(mp4|webm|quicktime)/.test(m)) inner = `<video src="${esc(url)}" controls playsinline></video>`;
     else if (/^audio\//.test(m)) inner = `<audio src="${esc(url)}" controls></audio>`;
@@ -524,6 +529,7 @@ function openViewer(list, i, urls, onRemove, { extras = [] } = {}) {
   v.addEventListener('click', async (ev) => {
     const b = ev.target.closest('[data-k]');
     if (b) return show(Number(b.dataset.k));
+    if (ev.target.closest('[data-orig]')) { wantOrig = !wantOrig; return show(cur, true); }
     if (ev.target.closest('[data-dl]')) {
       const btn = ev.target.closest('[data-dl]'); btn.disabled = true;
       try { await downloadFile(list[cur]); } catch (err) { toast('Download failed: ' + errMsg(err), 'err'); } finally { btn.disabled = false; }

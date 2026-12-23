@@ -311,29 +311,25 @@ function banForm(driver) {
       reason_category: fd.reason_category, reason: fd.reason.trim(), details: (fd.details || '').trim() || null,
       no_evidence_note: fd.no_evidence ? ((fd.no_evidence_note || '').trim() || 'Evidence not available') : null
     });
-    const failed = await uploadEvidence(ban.id, files, null, m.el.querySelector('[data-submit]'));
     await reloadBans();
-    if (failed.length) {
-      toast(`Ban #${ban.ban_no} recorded, but ${failed.length} file(s) did not upload. Open the ban and add them again.`, 'err');
+    if (files.length) {
+      uploadEvidence(ban, files, null);
+      toast(`Ban #${ban.ban_no} recorded. It now needs verification. The evidence is uploading at the bottom of the screen.`, 'ok');
     } else toast(`Ban #${ban.ban_no} recorded. It now needs verification.`, 'ok');
     render();
   });
 }
 
-// Saves the files into the ban's folder in Google Drive, three at a time; btn (optional) shows progress
-async function uploadEvidence(banId, files, note, btn) {
-  const failed = [], prog = files.map(() => 0);
-  let done = 0;
-  const show = () => { if (btn) btn.textContent = `Uploading evidence · ${done} of ${files.length} done · ${Math.round(prog.reduce((a, b) => a + b, 0) / files.length * 100)}%`; };
-  show();
-  await runPool(files, 3, async (f, i) => {
-    try {
-      await uploadToDrive({ kind: 'ban_evidence', ban_id: banId }, f.file, f.type, note, (p) => { prog[i] = p; show(); });
-      done++;
-    } catch (e) { console.error(e); failed.push(f.file.name + ': ' + errMsg(e)); }
-    prog[i] = 1; show();
+// Saves the files into the ban's folder in Google Drive, through the Uploads panel (staff can keep working)
+function uploadEvidence(ban, files, note) {
+  const who = `${ban.driver_name || (S.byId.get(ban.driver_id) || {}).full_name || 'Driver'} · Ban #${ban.ban_no}`;
+  return queueUploads(files.map((f) => ({ file: f.file, target: { kind: 'ban_evidence', ban_id: ban.id }, docType: f.type, note_text: note || null, label: 'Evidence · ' + who })), {
+    onSettled: async (okN, failN) => {
+      if (okN) toast(`${plural(okN, 'evidence file')} saved for Ban #${ban.ban_no}.`, 'ok');
+      if (failN) toast(`${plural(failN, 'evidence file')} for Ban #${ban.ban_no} not uploaded. Open Uploads at the bottom of the screen and press Retry.`, 'err');
+      if (okN) { await reloadBans(); if (S.page === 'bans' || S.page === 'driver') render(); }
+    }
   });
-  return failed;
 }
 
 // A ban's evidence and previews, kept while the number of files stays the same
@@ -444,11 +440,8 @@ function addEvidenceForm(b) {
   l.addEventListener('click', (e) => { const r = e.target.closest('[data-rm]'); if (r) { files.splice(+r.dataset.rm, 1); draw(); } });
   bindForm(m, async (fd) => {
     if (!files.length) throw new Error('Choose at least one file.');
-    const failed = await uploadEvidence(b.id, files, fd.note, m.el.querySelector('[data-submit]'));
-    await reloadBans();
-    if (failed.length) throw new Error('Some files failed: ' + failed.join('; '));
-    toast('Evidence added.', 'ok');
-    banDetail(b.id);
+    uploadEvidence(b, files, fd.note);
+    toast(`Uploading ${plural(files.length, 'file')} to Ban #${b.ban_no}. You can keep working; progress is shown at the bottom of the screen.`);
   });
 }
 

@@ -71,25 +71,19 @@ function uploadDocsForm(target, done) {
   drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); add(e.dataTransfer.files); });
   list.addEventListener('change', (e) => { const s = e.target.closest('select'); if (s) files[+s.dataset.i].type = s.value; });
   list.addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { files.splice(+b.dataset.rm, 1); draw(); } });
-  const btn = m.el.querySelector('[data-submit]');
   bindForm(m, async (fd) => {
     if (!files.length) throw new Error('Choose at least one file.');
     if (files.some((f) => !f.type)) throw new Error('Choose the document type for every file.');
-    const failed = [], todo = files.slice(), prog = todo.map(() => 0);
-    let doneCount = 0;
-    const show = () => { btn.textContent = `Uploading ${doneCount} of ${todo.length} done · ${Math.round(prog.reduce((a, b) => a + b, 0) / todo.length * 100)}%`; };
-    show();
-    await runPool(todo, 3, async (f, i) => { // three files at a time
-      try {
-        await uploadToDrive(target, f.file, f.type, fd.note, (p) => { prog[i] = p; show(); });
-        files.splice(files.indexOf(f), 1);
-        doneCount++;
-      } catch (e) { console.error(e); failed.push(f.file.name + ': ' + errMsg(e)); }
-      prog[i] = 1; show();
+    const who = target.kind === 'joining_document' ? (S.joining.find((j) => j.id === target.joining_id) || {}).full_name : (S.byId.get(target.driver_id) || {}).full_name;
+    // the uploads continue in the Uploads panel; this window closes so staff can keep working
+    queueUploads(files.map((f) => ({ file: f.file, target, docType: f.type, note_text: fd.note || null, label: f.type + (who ? ' · ' + who : '') })), {
+      onSettled: async (okN, failN) => {
+        if (okN) toast(`${plural(okN, 'document')} saved in Google Drive${who ? ' for ' + who : ''}.`, 'ok');
+        if (failN) toast(`${plural(failN, 'file')} not uploaded. Open Uploads at the bottom of the screen and press Retry.`, 'err');
+        if (okN) await done();
+      }
     });
-    draw();
-    if (doneCount) { toast(`${plural(doneCount, 'document')} saved in Google Drive.`, 'ok'); await done(); }
-    if (failed.length) throw new Error('Not uploaded: ' + failed.join('; ') + '. Press Upload to try these again.');
+    toast(`Uploading ${plural(files.length, 'file')}. You can keep working; progress is shown at the bottom of the screen.`);
   });
 }
 
@@ -123,10 +117,11 @@ function photoUploadForm(d, slot) {
     title: (isDriver ? (hasMain ? 'Replace driver photo' : 'Add driver photo') : 'Add vehicle photo') + ' – ' + d.full_name,
     body: `<form class="form" novalidate>
       <div class="f full"><label class="drop" id="pdrop"><input type="file" id="pinp" accept="image/*" ${isDriver ? '' : 'multiple'} hidden>
-        <b>${isDriver ? 'Tap to take or choose the driver\'s photo' : 'Tap to take or choose vehicle photos'}</b><br><span class="small">JPG, PNG, WEBP or HEIC · saved in Google Drive</span></label>
+        <b>${isDriver ? 'Tap to take or choose the driver\'s photo' : 'Tap to take or choose vehicle photos'}</b><br><span class="small">JPG, JPEG, PNG, WEBP or HEIC · up to 50 MB · saved in Google Drive</span></label>
         <div class="files" id="plist"></div></div>
       ${isDriver ? '' : `<label class="switch full"><input type="checkbox" name="make_primary" ${hasMain ? '' : 'checked'}><span><b>Show this as the main vehicle photo</b><br><span class="small muted">The main photo is the one shown in the driver list. If you choose several photos, the first one becomes the main photo.</span></span></label>`}
-      <div class="full note">${isDriver ? `Saved in the driver's <b>Driver Profile Photo</b> folder in Google Drive.${hasMain ? ' The earlier photo is kept in the upload history.' : ''}` : 'Saved in the driver\'s <b>Vehicle Photo</b> folder in Google Drive. Earlier vehicle photos stay.'} Only signed-in staff can see it.</div>
+      <div class="full note">${isDriver ? `Saved in the driver's <b>Driver Profile Photo</b> folder in Google Drive.${hasMain ? ' The earlier photo is kept in the upload history.' : ''}` : 'Saved in the driver\'s <b>Vehicle Photo</b> folder in Google Drive. Earlier vehicle photos stay.'}
+        Three versions are kept: the <b>original</b> exactly as chosen, a high-quality <b>optimised</b> copy for viewing, and a small <b>thumbnail</b> for lists. Only signed-in staff can see them.</div>
     </form>`,
     footer: `<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>${isDriver && hasMain ? 'Replace photo' : 'Upload'}</button>`
   });
@@ -151,27 +146,21 @@ function photoUploadForm(d, slot) {
   drop.addEventListener('dragleave', () => drop.classList.remove('over'));
   drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); add(e.dataTransfer.files); });
   list.addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { files.splice(+b.dataset.rm, 1); draw(); } });
-  const btn = m.el.querySelector('[data-submit]');
   bindForm(m, async (fd) => {
     if (!files.length) throw new Error(isDriver ? 'Choose a photo.' : 'Choose at least one photo.');
-    const total = files.length, failed = [];
-    let doneCount = 0, mainLeft = !isDriver && !!fd.make_primary;
-    for (const f of files.slice()) {
-      try {
-        await uploadToDrive({ kind: 'driver_document', driver_id: d.id }, f.file, PHOTO_SLOT[slot], null,
-          (p) => { btn.textContent = `Uploading ${doneCount + failed.length + 1} of ${total} · ${Math.round(p * 100)}%`; },
-          mainLeft ? { make_primary: true } : {});
-        mainLeft = false;
-        files.splice(files.indexOf(f), 1);
-        doneCount++;
-      } catch (e) { console.error(e); failed.push(f.file.name + ': ' + errMsg(e)); }
-    }
-    draw();
-    if (doneCount) {
-      toast(isDriver ? 'Driver photo saved in Google Drive.' : `${plural(doneCount, 'vehicle photo')} saved in Google Drive.`, 'ok');
-      await photosChanged();
-    }
-    if (failed.length) throw new Error('Not uploaded: ' + failed.join('; ') + '. Press Upload to try again.');
+    const what = isDriver ? 'Driver photo' : 'Vehicle photo';
+    // the first photo becomes the main vehicle photo when that box is ticked
+    queueUploads(files.map((f, i) => ({
+      file: f.file, target: { kind: 'driver_document', driver_id: d.id }, docType: PHOTO_SLOT[slot], label: what + ' · ' + d.full_name,
+      extra: !isDriver && fd.make_primary && i === 0 ? { make_primary: true } : {}
+    })), {
+      onSettled: async (okN, failN) => {
+        if (okN) toast(isDriver ? `Driver photo saved in Google Drive (${d.full_name}).` : `${plural(okN, 'vehicle photo')} saved in Google Drive (${d.full_name}).`, 'ok');
+        if (failN) toast(`${plural(failN, 'photo')} not uploaded. Open Uploads at the bottom of the screen and press Retry.`, 'err');
+        if (okN) await photosChanged();
+      }
+    });
+    toast(`Uploading ${files.length > 1 ? plural(files.length, 'photo') : 'the photo'}. You can keep working; progress is shown at the bottom of the screen.`);
   });
 }
 
