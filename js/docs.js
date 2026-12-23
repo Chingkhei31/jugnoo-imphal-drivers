@@ -111,6 +111,7 @@ async function photosChanged() {
 // Upload a driver photo (replaces the main one) or vehicle photos (one can become the main one)
 function photoUploadForm(d, slot) {
   const isDriver = slot === 'driver';
+  if (photoUploadBusy()) return toast(photoBusyText(), 'err'); // one photo upload at a time
   const files = [];
   const hasMain = !!(isDriver ? d.photo_file_id : d.vehicle_photo_file_id);
   const m = openModal({
@@ -121,7 +122,7 @@ function photoUploadForm(d, slot) {
         <div class="files" id="plist"></div></div>
       ${isDriver ? '' : `<label class="switch full"><input type="checkbox" name="make_primary" ${hasMain ? '' : 'checked'}><span><b>Show this as the main vehicle photo</b><br><span class="small muted">The main photo is the one shown in the driver list. If you choose several photos, the first one becomes the main photo.</span></span></label>`}
       <div class="full note">${isDriver ? `Saved in the driver's <b>Driver Profile Photo</b> folder in Google Drive.${hasMain ? ' The earlier photo is kept in the upload history.' : ''}` : 'Saved in the driver\'s <b>Vehicle Photo</b> folder in Google Drive. Earlier vehicle photos stay.'}
-        Photos of 1 MB or more are compressed on this device to save space (about 40–50% smaller, without losing clarity of faces, the vehicle or the number plate); smaller photos are stored as uploaded. Only the final photo and a small thumbnail are stored. Only signed-in staff can see them.</div>
+        Every photo is stored <b>under 1 MB</b>. Photos of 1 MB or more are compressed on this device first, keeping faces, the vehicle and the number plate clear; smaller photos are uploaded without compression. Only the final photo and a small thumbnail are stored – never the uncompressed original. Only signed-in staff can see them.</div>
     </form>`,
     footer: `<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>${isDriver && hasMain ? 'Replace photo' : 'Upload'}</button>`
   });
@@ -148,14 +149,18 @@ function photoUploadForm(d, slot) {
   list.addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { files.splice(+b.dataset.rm, 1); draw(); } });
   bindForm(m, async (fd) => {
     if (!files.length) throw new Error(isDriver ? 'Choose a photo.' : 'Choose at least one photo.');
+    if (photoUploadBusy()) throw new Error(photoBusyText());
+    const notes = [];
     const what = isDriver ? 'Driver photo' : 'Vehicle photo';
     // the first photo becomes the main vehicle photo when that box is ticked
     queueUploads(files.map((f, i) => ({
       file: f.file, target: { kind: 'driver_document', driver_id: d.id }, docType: PHOTO_SLOT[slot], label: what + ' · ' + d.full_name,
       extra: !isDriver && fd.make_primary && i === 0 ? { make_primary: true } : {}
     })), {
+      onSuccess: (file, job) => { if (job.note) notes.push(job.note.split(' · ')[0]); },
       onSettled: async (okN, failN) => {
-        if (okN) toast(isDriver ? `Driver photo saved in Google Drive (${d.full_name}).` : `${plural(okN, 'vehicle photo')} saved in Google Drive (${d.full_name}).`, 'ok');
+        const sizes = notes.splice(0).join('; ');
+        if (okN) toast((isDriver ? `Driver photo saved in Google Drive (${d.full_name}).` : `${plural(okN, 'vehicle photo')} saved in Google Drive (${d.full_name}).`) + (sizes ? ' ' + sizes + '.' : ''), 'ok');
         if (failN) toast(`${plural(failN, 'photo')} not uploaded. Open Uploads at the bottom of the screen and press Retry.`, 'err');
         if (okN) await photosChanged();
       }

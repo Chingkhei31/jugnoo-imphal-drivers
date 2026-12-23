@@ -1,18 +1,25 @@
 /* uploads.js: photo compression and the Uploads panel.
-   Driver and vehicle photos: only the final picture and a small thumbnail are stored in Google Drive.
-     Under 1 MB  – stored exactly as uploaded.
-     1 MB or more – compressed on this device, aiming for 40-50% smaller. Clarity comes first: the
-                    quality never goes below a safe level, even if that saves less.
+   Driver and vehicle photos: only the final picture and a small thumbnail are stored in Google Drive,
+   and every stored picture is under 1 MB (1,000,000 bytes).
+     Under 1 MB  – uploaded exactly as chosen, without compression.
+     1 MB or more – compressed on this device until it is under 1 MB: the best JPEG quality first,
+                    and the picture is made smaller only when quality alone is not enough.
+                    If this device cannot compress it, nothing is uploaded (never the original).
+   Only one driver or vehicle photo uploads at a time.
    Uploads run in the panel at the bottom of the screen, so staff can keep working.
    Progress counts only bytes that Google Drive has confirmed. */
 'use strict';
 
 const PHOTO_OPT_MAX = 2560;    // older photos only: longest side of an optimised copy
 const PHOTO_OPT_Q = 0.88;
-const COMPRESS_FROM = 1024 * 1024;  // photos under 1 MB are stored as uploaded
+const PHOTO_LIMIT = 1000000;        // every stored driver or vehicle photo is smaller than this (1 MB)
 const PHOTO_MAX_SIDE = 4096;        // full resolution is kept up to this (a 12 MP phone photo is 4000 px)
-const PHOTO_QUALITIES = [0.92, 0.9, 0.88, 0.86, 0.84, 0.82]; // best first; 0.82 is the lowest allowed (faces and number plates stay clear)
-const PHOTO_TARGET = 0.6;           // aim: stored size at most 60% of the original (40% or more saved)
+const PHOTO_QUALITIES = [0.92, 0.9, 0.88, 0.86, 0.84, 0.82, 0.8]; // best first; 0.8 keeps faces and number plates clear
+const PHOTO_MIN_SIDE = 1280;        // below this only if nothing else works (number plates stay readable)
+const PHOTO_LAST_SIDE = 800;        // the very last try
+const PHOTO_CANVAS_MAX = 16000000;  // pixels: phones cannot draw a larger picture
+// photo sizes in messages, in the same units as the 1 MB limit ("3.5 MB → 850 KB")
+const photoSize = (b) => (b < 1000000 ? Math.max(1, Math.floor(b / 1000)) + ' KB' : (b / 1000000).toFixed(1) + ' MB');
 const PHOTO_THUMB_MAX = 320;   // longest side of the thumbnail file
 const PHOTO_THUMB_Q = 0.8;
 const UP_UNIT = 256 * 1024;    // Google Drive takes pieces in steps of 256 KB
@@ -58,33 +65,68 @@ function shrinkTo(canvas, max) {
 }
 const canvasBlob = (c, q) => new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('This device could not compress the photo.'))), 'image/jpeg', q));
 
-// The picture to store, its thumbnail and list preview. Under 1 MB: the photo exactly as uploaded.
-// 1 MB or more: the best JPEG quality that saves 40% or more (and never below the lowest allowed quality);
-// if compressing would not really help, the photo is stored as uploaded. Orientation is fixed from the
+// The highest JPEG quality (at the largest size) that is under 1 MB. Quality is lowered first, down to 0.8;
+// only if that is still too large is the picture made smaller, step by step, never more than needed.
+async function fitUnderLimit(base, canvases) {
+  let canvas = base;
+  for (let n = 0; n < 12; n++) {
+    const side = Math.max(canvas.width, canvas.height);
+    const qMin = side > PHOTO_MIN_SIDE ? 0.8 : side > PHOTO_LAST_SIDE ? 0.7 : 0.6;
+    const low = await canvasBlob(canvas, qMin);
+    if (low.size < PHOTO_LIMIT) {
+      let best = { blob: low, q: qMin };
+      const qs = PHOTO_QUALITIES.filter((q) => q > qMin); // best first
+      let lo = 0, hi = qs.length;                           // qs[hi] (or qMin) is known to fit
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        const b = await canvasBlob(canvas, qs[mid]);
+        if (b.size < PHOTO_LIMIT) { best = { blob: b, q: qs[mid] }; hi = mid; } else lo = mid + 1;
+      }
+      return Object.assign(best, { width: canvas.width, height: canvas.height });
+    }
+    if (side <= PHOTO_LAST_SIDE) break;
+    // next size: estimated from how much too large it was, at least 10% smaller
+    let next = Math.floor(Math.min(side * 0.9, side * Math.sqrt(PHOTO_LIMIT * 0.9 / low.size)));
+    next = Math.max(next, side > PHOTO_MIN_SIDE ? PHOTO_MIN_SIDE : PHOTO_LAST_SIDE);
+    canvas = shrinkTo(base, next);
+    if (canvas !== base) canvases.push(canvas);
+  }
+  const e = new Error('This photo could not be made smaller than 1 MB on this device, so it was not uploaded. Please choose or take another photo.');
+  e.clear = true;
+  throw e;
+}
+
+// The picture to store, its thumbnail and list preview. Under 1 MB: the photo exactly as chosen.
+// 1 MB or more: compressed until it is under 1 MB (fitUnderLimit). If this device cannot open or compress
+// a photo of 1 MB or more, it throws: the original is never uploaded instead. Orientation is fixed from the
 // camera's information, and the shape (aspect ratio) is never changed.
 async function compressPhoto(file) {
-  const small = file.size < COMPRESS_FROM;
+  const small = file.size < PHOTO_LIMIT;
+  const cannot = () => {
+    const e = new Error(`This device could not compress ${file.name}, so it was not uploaded (the original is never uploaded instead). ` +
+      'Please choose a JPG or PNG photo, or take the photo again with the camera. On iPhone: Settings › Camera › Formats › Most Compatible.');
+    e.clear = true;
+    return e;
+  };
   let img = null;
   try { img = await decodePhoto(file); } catch (_) { img = null; }
-  if (!img) return { final: file, compressed: false, why: small ? 'small' : 'unreadable', thumb: null, preview: null, width: null, height: null };
+  if (!img) {
+    if (small) return { final: file, compressed: false, thumb: null, preview: null, width: null, height: null };
+    throw cannot();
+  }
   const canvases = [];
   try {
     const { w, h } = img;
-    const k = Math.min(1, PHOTO_MAX_SIDE / Math.max(w, h));
-    const big = k < 1 ? shrinkTo(canvasOf(img.src, w, h), PHOTO_MAX_SIDE) : canvasOf(img.src, w, h);
-    canvases.push(big);
+    const s0 = Math.min(1, Math.sqrt(PHOTO_CANVAS_MAX / (w * h)));
+    const first = canvasOf(img.src, w * s0, h * s0);
+    canvases.push(first);
     img.close(); img = null;
-    let final = file, compressed = false, why = 'small', quality = null;
+    const big = shrinkTo(first, PHOTO_MAX_SIDE);
+    if (big !== first) canvases.push(big);
+    let final = file, compressed = false, quality = null, width = w, height = h;
     if (!small) {
-      let best = null;
-      for (const q of PHOTO_QUALITIES) {
-        const b = await canvasBlob(big, q);
-        best = { blob: b, q };
-        if (b.size <= file.size * PHOTO_TARGET) break; // highest quality that reaches the target
-      }
-      const usable = best.blob.size < file.size * 0.9 || !SHOWABLE.test(file.type || ''); // a HEIC is always turned into a JPG
-      if (usable && best.blob.size < file.size) { final = best.blob; compressed = true; quality = best.q; why = ''; }
-      else why = 'no-gain';
+      const r = await fitUnderLimit(big, canvases);
+      final = r.blob; compressed = true; quality = r.q; width = r.width; height = r.height;
     }
     const th = shrinkTo(big, PHOTO_THUMB_MAX); canvases.push(th);
     let thumb = await canvasBlob(th, PHOTO_THUMB_Q);
@@ -93,10 +135,11 @@ async function compressPhoto(file) {
     let preview = pv.toDataURL('image/jpeg', 0.72);
     if (preview.length > 38000) preview = pv.toDataURL('image/jpeg', 0.5);
     if (preview.length > 38000) preview = null;
-    return { final, compressed, why, quality, thumb, preview, width: Math.round(w * k), height: Math.round(h * k) };
+    return { final, compressed, quality, thumb, preview, width, height };
   } catch (e) {
     console.warn('compress', e);
-    return { final: file, compressed: false, why: 'unreadable', thumb: null, preview: null, width: null, height: null };
+    if (small) return { final: file, compressed: false, thumb: null, preview: null, width: null, height: null };
+    throw e.clear ? e : cannot();
   } finally {
     if (img) try { img.close(); } catch (_) { /* already closed */ }
     canvases.forEach((c) => { c.width = 0; c.height = 0; }); // the working pictures are removed at once
@@ -152,9 +195,20 @@ function queueUploads(items, group = {}) {
   return g;
 }
 const activeUploads = () => UP.jobs.filter((j) => j.running || j.stage === 'waiting');
+// a driver or vehicle photo still being compressed or uploaded (then no new photo upload can be started)
+const photoUploadBusy = () => UP.jobs.find((j) => j.photo && (j.running || j.stage === 'waiting')) || null;
+function photoBusyText() {
+  const j = photoUploadBusy();
+  if (!j) return '';
+  const pct = j.total && j.stage === 'uploading' ? ' (' + Math.min(99, Math.round(j.sent / j.total * 100)) + '%)' : '';
+  return `A photo is still ${j.stage === 'uploading' || j.stage === 'processing' ? 'uploading' : 'being compressed'}${pct}. Please wait until it has finished – see Uploads at the bottom of the screen.`;
+}
 function pumpUploads() {
-  while (UP.jobs.filter((j) => j.running).length < UP_PARALLEL) {
-    const next = UP.jobs.find((j) => j.stage === 'waiting' && !j.running);
+  for (;;) {
+    const running = UP.jobs.filter((j) => j.running);
+    if (running.length >= UP_PARALLEL) break;
+    const photoRunning = running.some((j) => j.photo); // photos go one at a time
+    const next = UP.jobs.find((j) => j.stage === 'waiting' && !j.running && !(j.photo && photoRunning));
     if (!next) break;
     runUpload(next);
   }
@@ -219,11 +273,8 @@ async function runFileUpload(job) {
       const fin = c.final.size;
       job.saving = { original: f.size, stored: fin };
       job.note = c.compressed
-        ? `Original ${fileSize(f.size)} → stored ${fileSize(fin)} · ${Math.round((1 - fin / f.size) * 100)}% saved`
-        : c.why === 'small' ? `${fileSize(f.size)} · under 1 MB, stored as uploaded · 0% saved`
-          : c.why === 'no-gain' ? `${fileSize(f.size)} · already well compressed, stored as uploaded so it stays clear · 0% saved`
-            : `${fileSize(f.size)} · this device cannot open this photo type, so it is stored as uploaded · 0% saved`;
-      if (c.width) job.note += ` · ${c.width}×${c.height}`;
+        ? `Image compressed: ${photoSize(f.size)} → ${photoSize(fin)}` + (c.width ? ` · ${c.width}×${c.height}` : '')
+        : `Image under 1 MB, uploaded without compression: ${photoSize(f.size)}` + (c.width ? ` · ${c.width}×${c.height}` : '');
     } else if (/^image\//i.test(f.type || '')) job.preview = await makeThumb(f);
     job.prepared = true;
   }
@@ -240,6 +291,7 @@ async function runFileUpload(job) {
   }
   // photos: only the final picture goes up (compressed, or as uploaded when under 1 MB)
   const upBlob = job.photo ? job.prep.final : f;
+  if (job.photo && upBlob.size >= PHOTO_LIMIT) throw new Error('The photo is not under 1 MB, so it was not uploaded. Please choose another photo.');
   const blobs = { file: upBlob };
   job.total = upBlob.size;
   setStage(job, 'uploading');
@@ -365,7 +417,7 @@ function jobHTML(j) {
   let line;
   if (j.stage === 'waiting') line = 'Waiting for the other uploads to finish…';
   else if (j.stage === 'preparing') line = j.backfill ? `Reading the original from Google Drive${j.reading ? ' · ' + Math.round(j.reading * 100) + '%' : '…'}` : 'Reading the file on this device…';
-  else if (j.stage === 'compressing') line = 'Making the optimised copy and thumbnail on this device…';
+  else if (j.stage === 'compressing') line = j.backfill ? 'Making the optimised copy and thumbnail on this device…' : 'Compressing on this device so the photo is under 1 MB…';
   else if (j.stage === 'uploading') line = `${fileSize(j.sent)} of ${fileSize(j.total)} confirmed by Google Drive`;
   else if (j.stage === 'processing') line = 'All bytes received · Google Drive is saving the record…';
   else if (j.stage === 'done') line = 'Saved in Google Drive';

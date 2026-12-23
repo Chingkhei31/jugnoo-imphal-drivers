@@ -500,8 +500,8 @@ function openViewer(list, i, urls, onRemove, { extras = [] } = {}) {
     const dims = e.width && e.height ? ' · ' + e.width + '×' + e.height : '';
     const sizes = hasOpt ? `${version === 'optimised' ? 'Showing the optimised copy' : 'Showing the original'} · original ${esc(fileSize(e.size_bytes))}${e.width && e.height ? ' (' + e.width + '×' + e.height + ')' : ''} · optimised ${esc(fileSize(e.optimised_size))}${e.thumbnail_size ? ' · thumbnail ' + esc(fileSize(e.thumbnail_size)) : ''} · `
       : e.original_size ? (e.original_size > e.size_bytes
-        ? `Original ${esc(fileSize(e.original_size))} → stored ${esc(fileSize(e.size_bytes))} (${Math.round((1 - e.size_bytes / e.original_size) * 100)}% saved)${dims} · `
-        : `Stored as uploaded, ${esc(fileSize(e.size_bytes))} (0% saved)${dims} · `)
+        ? `Image compressed: ${esc(photoSize(e.original_size))} → ${esc(photoSize(e.size_bytes))} (${Math.round((1 - e.size_bytes / e.original_size) * 100)}% smaller)${dims} · `
+        : `Under 1 MB, uploaded without compression: ${esc(photoSize(e.size_bytes))}${dims} · `)
         : (e.size_bytes ? esc(fileSize(e.size_bytes)) + ' · ' : '');
     const more = extras.map((x, n) => (!x.show || x.show(e)) ? `<button class="btn sm" data-extra="${n}">${esc(x.label)}</button>` : '').join('');
     const head = `<div class="viewer-top"><div><b>${esc(e.evidence_type || e.doc_type)}</b>${e.is_main ? ' <span class="pill green">Main photo</span>' : ''} · ${esc(e.file_name)}<div class="small" style="color:#b9c0cc">${sizes}Uploaded ${esc(fmtDateTime(e.uploaded_at))} by ${esc(e.uploaded_by_name || staffName(e.uploaded_by))}${e.note ? ' · ' + esc(e.note) : ''}</div></div>
