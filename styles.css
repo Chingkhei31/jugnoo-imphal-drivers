@@ -335,7 +335,7 @@ button[data-busy]{cursor:progress;opacity:.85}
 .stat.on{border-color:var(--blue);box-shadow:0 0 0 2px var(--blue-bg)}
 .chip .x{border:0;background:none;color:inherit;font-size:16px;line-height:1;cursor:pointer;padding:0 0 0 2px}
 .t td.act{white-space:nowrap;text-align:right}
-.t.t-cards th,.t.t-cards td{padding-left:9px;padding-right:9px}.t.t-cards .wrap{min-width:110px;max-width:220px}.t.t-cards td.name{min-width:130px}
+.t.t-cards th,.t.t-cards td{padding-left:7px;padding-right:7px}.t.t-cards .wrap{min-width:90px;max-width:200px}.t.t-cards td.name{min-width:120px}.t.t-cards td.act .btn{padding-left:9px;padding-right:9px}
 .visit-info{margin:-2px 0 12px}
 .visit-more>summary{cursor:pointer;font-weight:600;color:var(--muted);padding:4px 0}
 @media (max-width:900px){.visit-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
