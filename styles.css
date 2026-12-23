@@ -405,4 +405,5 @@ a.dname:hover{text-decoration:underline}
 .filters input[type=search]{min-width:300px;max-width:420px}
 @media (max-width:640px){.filters input[type=search]{min-width:0}.t.t-cards.compact td.name{grid-row:1}}
 .t td.name small.uid-sm{display:none;color:var(--muted);font-size:12.5px}
-@media (max-width:1340px){.t th.did,.t td.did{display:none!important}.t td.name small.uid-sm{display:block}}
+@media (max-width:1440px){.t th.did,.t td.did{display:none!important}.t td.name small.uid-sm{display:block}}
+@media (min-width:641px) and (max-width:1320px){.t td.act .btn .lbl{display:none}.t td.act .btn{padding:0 8px}}

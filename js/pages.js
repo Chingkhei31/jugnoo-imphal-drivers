@@ -193,7 +193,7 @@ function driversTable(cat) {
     { label: 'Status', get: (d) => statusPill(d.status), sort: (d) => d.status },
     { label: 'WhatsApp', get: (d) => waPill(d.whatsapp_status), sort: (d) => d.whatsapp_status },
     { label: 'Verification', get: (d) => `${verPill(d.verification_status)}${d.verified_by_name ? `<small class="muted" style="display:block">${esc(d.verified_by_name)}${d.verification_date ? ' · ' + esc(fmtDate(d.verification_date)) : ''}</small>` : ''}`, sort: (d) => d.verification_status },
-    { label: 'Actions', cls: 'act', nosort: true, get: (d) => `<span class="actions nowrap"><button type="button" class="btn sm" data-act="edit-driver-row" data-id="${d.id}" title="Edit ${esc(d.full_name)}">${ICON.edit} Edit</button></span>` }
+    { label: 'Actions', cls: 'act', nosort: true, get: (d) => `<span class="actions nowrap"><button type="button" class="btn sm" data-act="edit-driver-row" data-id="${d.id}" title="Edit ${esc(d.full_name)}" aria-label="Edit ${esc(d.full_name)}">${ICON.edit}<span class="lbl"> Edit</span></button></span>` }
   ];
   setTimeout(() => thumbsOnScreen($('#drv-table') || document), 0); // previews of the rows on this page only
   return tableHTML('drivers' + (cat || ''), cols, rows, { rowAttrs: (d) => `class="click" data-act="go" data-href="#/driver/${d.id}"`, empty: 'No drivers match these filters.', cards: 'compact', sizes: [25, 50] });
