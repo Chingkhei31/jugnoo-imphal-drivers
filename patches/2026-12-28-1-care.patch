@@ -1,0 +1,542 @@
+diff --git a/index.html b/index.html
+index 659e2bd..8ab19ba 100644
+--- a/index.html
++++ b/index.html
+@@ -18,3 +18,3 @@
+ <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+-<link rel="stylesheet" href="styles.css?v=2026-12-24.3">
++<link rel="stylesheet" href="styles.css?v=2026-12-28.1">
+ </head>
+@@ -25,11 +25,12 @@
+ 
+-<script src="config.js?v=2026-12-24.3"></script>
+-<script src="js/api.js?v=2026-12-24.3"></script>
+-<script src="js/core.js?v=2026-12-24.3"></script>
+-<script src="js/uploads.js?v=2026-12-24.3"></script>
+-<script src="js/forms.js?v=2026-12-24.3"></script>
+-<script src="js/docs.js?v=2026-12-24.3"></script>
+-<script src="js/pages.js?v=2026-12-24.3"></script>
+-<script src="js/pages2.js?v=2026-12-24.3"></script>
+-<script src="js/main.js?v=2026-12-24.3"></script>
++<script src="config.js?v=2026-12-28.1"></script>
++<script src="js/api.js?v=2026-12-28.1"></script>
++<script src="js/core.js?v=2026-12-28.1"></script>
++<script src="js/uploads.js?v=2026-12-28.1"></script>
++<script src="js/forms.js?v=2026-12-28.1"></script>
++<script src="js/docs.js?v=2026-12-28.1"></script>
++<script src="js/pages.js?v=2026-12-28.1"></script>
++<script src="js/pages2.js?v=2026-12-28.1"></script>
++<script src="js/incidents.js?v=2026-12-28.1"></script>
++<script src="js/main.js?v=2026-12-28.1"></script>
+ </body>
+diff --git a/js/api.js b/js/api.js
+index 67606db..3934136 100644
+--- a/js/api.js
++++ b/js/api.js
+@@ -11,3 +11,3 @@ const SMALL_UPLOAD = 5 * 1024 * 1024; // larger files are sent in pieces
+ const READ_ACTIONS = new Set(['ping', 'whoami', 'bootstrap', 'activity', 'driverExtras', 'joiningFiles', 'joiningExtras', 'banFiles', 'banEvidence',
+-  'allFiles', 'importBatches', 'importRows', 'fileData', 'fileChunk', 'thumbs', 'photoThumbs', 'driverPhotos', 'photosWithoutVersions', 'faceIndex', 'vehicleIndex']);
++  'allFiles', 'importBatches', 'importRows', 'fileData', 'fileChunk', 'thumbs', 'photoThumbs', 'driverPhotos', 'photosWithoutVersions', 'faceIndex', 'vehicleIndex', 'careData', 'careHistory']);
+ 
+@@ -22,2 +22,3 @@ const Session = {
+     if (!t && window.DMSVehicles) window.DMSVehicles.forget();
++    if (!t && typeof forgetCare === 'function') forgetCare(); // incidents and customer feedback
+   },
+@@ -83,3 +84,3 @@ async function apiCall(action, args) {
+     const err = new Error(out.error || 'Something went wrong.');
+-    err.code = out.code;
++    err.code = out.code; err.info = out.info;
+     if (out.code === 'auth' && action !== 'login' && action !== 'createLogin') {
+diff --git a/js/core.js b/js/core.js
+index a0606b6..e736e15 100644
+--- a/js/core.js
++++ b/js/core.js
+@@ -23,9 +23,15 @@ const banInCat = (b, c) => { const d = S.byId.get(b.driver_id); return d ? hasCa
+ const JOIN = {
+-  new_enquiry: ['New Enquiry', 'blue'], documents_pending: ['Documents Pending', 'amber'],
+-  verification_pending: ['Verification Pending', 'amber'], approved: ['Approved', 'purple'],
+-  registered: ['Registered', 'green'], rejected: ['Rejected', 'red'], on_hold: ['On Hold', 'grey']
++  new_enquiry: ['New Visitor', 'blue'], documents_pending: ['Documents Pending', 'amber'],
++  verification_pending: ['Registration in Progress', 'purple'], approved: ['Approved', 'purple'],
++  registered: ['Joined', 'green'], rejected: ['Not Joined', 'red'], on_hold: ['On Hold', 'grey']
+ };
++// New Registration: the stage shown to staff. Transferred = Joined and linked to a driver record.
++const REG = { new: ['New Visitor', 'blue'], progress: ['Registration in Progress', 'purple'], documents: ['Documents Pending', 'amber'], joined: ['Joined', 'green'], not_joined: ['Not Joined', 'red'],
++  transferred: ['Transferred to Driver Database', 'dark'] };
++const REG_OF = { new_enquiry: 'new', documents_pending: 'documents', registered: 'joined', rejected: 'not_joined' };
++const regStage = (j) => (j.converted_driver_id ? 'transferred' : REG_OF[j.joining_status] || 'progress');
++const regPill = (j) => pill(REG[regStage(j)][0], REG[regStage(j)][1]);
+ const JOIN_ORDER = Object.keys(JOIN);
+ const JOIN_OPEN = ['new_enquiry', 'documents_pending', 'verification_pending', 'approved', 'on_hold'];
+-// Office Visit Register
++// New Registration (the former Office Visit Register)
+ const PRIORITY = { high: ['High', 'red'], medium: ['Medium', 'amber'], low: ['Low', 'blue'] };
+@@ -65,4 +71,4 @@ const ACTION_LABEL = {
+   'driver.category_added': 'Service category added', 'driver.category_removed': 'Service category removed',
+-  'joining.created': 'Office visit recorded', 'joining.visit': 'Visited again', 'joining.updated': 'Joining record edited', 'joining.status_changed': 'Joining status changed',
+-  'joining.converted': 'Registered from joining', 'joining.deleted': 'Joining record deleted',
++  'joining.created': 'Office visit recorded', 'joining.visit': 'Visited again', 'joining.updated': 'Registration edited', 'joining.status_changed': 'Registration status changed',
++  'joining.converted': 'Moved to Driver Database', 'joining.deleted': 'Joining record deleted',
+   'ban.created': 'Ban recorded', 'ban.verified': 'Ban verified', 'ban.rejected': 'Ban rejected', 'ban.cancelled': 'Ban cancelled',
+@@ -77,3 +83,6 @@ const ACTION_LABEL = {
+   'face.search': 'Driver photo search', 'face.confirmed': 'Identity confirmed (photo search)', 'face.index_updated': 'Driver photo search prepared',
+-  'vehicle.search': 'Vehicle photo search', 'vehicle.confirmed': 'Vehicle confirmed (vehicle search)', 'vehicle.index_updated': 'Vehicle photo search prepared'
++  'vehicle.search': 'Vehicle photo search', 'vehicle.confirmed': 'Vehicle confirmed (vehicle search)', 'vehicle.index_updated': 'Vehicle photo search prepared',
++  'incident.created': 'Incident added', 'incident.updated': 'Incident edited', 'incident.status_changed': 'Incident status changed', 'incident.closed': 'Incident closed', 'incident.reopened': 'Incident reopened',
++  'incident.call': 'Call recorded', 'incident.push': 'Push notification recorded', 'incident.call_push': 'Call and push notification recorded', 'incident.action': 'Incident action recorded',
++  'feedback.created': 'Feedback call added', 'feedback.updated': 'Feedback call edited', 'driver.duplicate_warning': 'Duplicate driver warning'
+ };
+@@ -251,2 +260,15 @@ async function restoreCache() {
+ 
++// A full list arrived (t = server time when it was read). A record saved while the list was on its way is newer: keep it.
++function putList(k, rows, t) {
++  const seen = S.seen[k], late = new Map();
++  if (seen && t) seen.by.forEach((at, id) => { if (at > t) late.set(id, at); });
++  if (late.size && Array.isArray(S[k]) && Array.isArray(rows)) {
++    const mine = S[k].filter((x) => late.has(x.id)), at = new Map(rows.map((x, i) => [x.id, i]));
++    const fresh = mine.filter((x) => { if (at.has(x.id)) { rows[at.get(x.id)] = x; return false; } return true; });
++    const kept = new Set(mine.map((x) => x.id));
++    rows = fresh.concat(rows.filter((x) => !late.has(x.id) || kept.has(x.id))); // late but not on screen = deleted meanwhile
++  }
++  S[k] = rows;
++  S.seen[k] = { t, by: late };
++}
+ async function loadCore(parts, opts = {}) {
+@@ -261,4 +283,3 @@ async function loadCore(parts, opts = {}) {
+     if (d[k] === undefined) continue;
+-    S[k] = unpackRows(d[k]);
+-    S.seen[k] = { t: d.t || 0, by: new Map() }; // server time of this full list
++    putList(k, unpackRows(d[k]), d.t || 0);
+   }
+@@ -298,2 +319,4 @@ function applySync(s) {
+   merge('joining', s.joining, (a, b) => b.serial_no - a.serial_no);
++  if (S.incidents) merge('incidents', s.incidents, (a, b) => b.inc_no - a.inc_no);
++  if (S.feedback) merge('feedback', s.feedback, (a, b) => b.fb_no - a.fb_no);
+   if (s.staff && newer('staff', '*')) S.staff = s.staff;
+@@ -353,3 +376,3 @@ function openModal({ title, body, footer, wide, onClose }) {
+   });
+-  setTimeout(() => { const f = bg.querySelector('input:not([type=hidden]):not([type=checkbox]),select,textarea'); if (f && window.innerWidth > 700) f.focus(); }, 30);
++  setTimeout(() => { const f = bg.querySelector('input:not([type=hidden]):not([type=checkbox]),select,textarea'); if (f && window.innerWidth > 700 && !bg.contains(document.activeElement)) f.focus(); }, 30);
+   return m;
+@@ -449,3 +472,3 @@ function tableHTML(key, cols, rows, { rowAttrs, pageSize = 50, empty = 'Nothing
+   const head = cols.map((c, i) => `<th class="${c.nosort ? 'nosort' : ''}${c.hcls ? ' ' + c.hcls : ''}" ${c.nosort ? '' : `data-act="sort" data-t="${key}" data-i="${i}"`}>${esc(c.label)}${st.sort === i ? `<span class="arr">${st.dir === 'asc' ? '▲' : '▼'}</span>` : ''}</th>`).join('');
+-  const body = slice.length ? slice.map((r) => `<tr ${rowAttrs ? rowAttrs(r) : ''}>${cols.map((c) => `<td class="${c.cls || ''}"${cards ? ` data-label="${esc(c.label)}"` : ''}>${c.get(r) ?? ''}</td>`).join('')}</tr>`).join('')
++  const body = slice.length ? slice.map((r) => `<tr ${rowAttrs ? rowAttrs(r) : ''}>${cols.map((c) => `<td class="${c.cls || ''}"${cards ? ` data-label="${esc(c.label)}"` : ''}>${/\bp2\b/.test(c.cls) ? `<div>${c.get(r) ?? ''}</div>` : c.get(r) ?? ''}</td>`).join('')}</tr>`).join('')
+     : `<tr><td colspan="${cols.length}"><div class="empty">${esc(empty)}</div></td></tr>`;
+diff --git a/js/forms.js b/js/forms.js
+index 834bd86..b780da3 100644
+--- a/js/forms.js
++++ b/js/forms.js
+@@ -59,3 +59,3 @@ function driverForm(d = {}, preset = {}) {
+   bindForm(m, async (fd) => {
+-    const row = {};
++    const row = {}, flags = {};
+     const keys = ['full_name', 'driver_uid', 'mobile', 'category', 'registration_date', 'status', 'whatsapp_status', 'whatsapp_added_by',
+@@ -94,4 +94,14 @@ function driverForm(d = {}, preset = {}) {
+       if (same.length && !(await confirmBox(`This mobile number is already used by ${same.map((x) => `<b>${esc(x.full_name)}</b> (${esc(x.driver_uid || 'no ID')})`).join(', ')}. Save anyway?`, { ok: 'Save anyway' }))) return false;
++      if (same.length) flags.same_phone_ok = true; // the server checks again and keeps a note of it
++    }
++    let res;
++    try { res = await api('saveDriver', Object.assign({ id: isNew ? null : d.id, row }, flags)); } catch (e) {
++      if (e.code === 'dup_registration') { // joined at the office, not moved yet
++        const c = await chooseBox('Already in New Registration', esc(e.message), [['open', 'Open that registration', 'primary'], ['add', 'Different person, add anyway']]);
++        const j = S.joining.find((x) => x.id === e.info.id);
++        if (c === 'open' && j) { setTimeout(() => transferForm(j), 0); return true; }
++        if (c !== 'add') return false;
++        res = await api('saveDriver', Object.assign({ row, registration_ok: true }, flags));
++      } else throw e;
+     }
+-    const res = await api('saveDriver', { id: isNew ? null : d.id, row });
+     await afterSave(['drivers']);
+@@ -121,3 +131,3 @@ async function deleteDriver(d) {
+ 
+-// ---------------------------------------------------------------- office visit register: one form to add, view and edit
++// ---------------------------------------------------------------- new registration: one form to add, view and edit
+ // joiningForm({}, preset) adds a visitor; joiningDetail(j) / joiningForm(j) open the complete record for viewing and editing.
+@@ -136,8 +146,8 @@ function joiningForm(j = {}, preset = {}) {
+     ['Vehicle registration no.', v.vehicle_reg_no], ['Driving licence', v.dl_status], ['Documents submitted', (v.documents_submitted || []).join(', ')],
+-    ['Handled by', v.handled_by_name], ['Follow-up date', fmtDate(v.follow_up_date)], ['Joining status', !isNew && !['new_enquiry', 'registered'].includes(v.joining_status) ? (JOIN[v.joining_status] || [''])[0] : ''],
++    ['Follow-up date', fmtDate(v.follow_up_date)],
+     ['Old sheet visit date', !v.visit_date ? v.visit_date_text : '']
+   ].filter(([, x]) => x);
+-  const info = isNew ? '' : `<div class="visit-info small muted"><b>${plural(visitCount(j), 'visit')}</b> · last ${esc(fmtDate(j.visit_date) || j.visit_date_text || 'date not recorded')} · recorded ${esc(fmtDateTime(j.created_at))}${j.created_by_name ? ' by ' + esc(j.created_by_name) : j.source === 'import' ? ` (from ${esc(j.source_sheet || 'old sheet')})` : ''}</div>`;
++  const info = isNew ? '' : `<div class="visit-info small muted">Registration no. <b class="mono">${j.serial_no}</b> · <b>${plural(visitCount(j), 'visit')}</b> · last ${esc(fmtDate(j.visit_date) || j.visit_date_text || 'date not recorded')} · recorded ${esc(fmtDateTime(j.created_at))}${j.created_by_name ? ' by ' + esc(j.created_by_name) : j.source === 'import' ? ` (from ${esc(j.source_sheet || 'old sheet')})` : ''}</div>`;
+   const body = `${info}
+-    ${linked ? `<div class="banner green">Registered as driver: <a href="#/driver/${linked.id}" data-close><b>${esc(linked.full_name)}</b> · ${esc(linked.driver_uid || '')}</a></div>` : ''}
++    ${linked ? `<div class="banner green"><span>Transferred to the Driver Database: <a href="#/driver/${linked.id}" data-close><b>${esc(linked.full_name)}</b> · Driver ID ${esc(linked.driver_uid || 'not recorded')}</a>${j.converted_at ? `<br><span class="small">${esc(fmtDateTime(j.converted_at))}${j.converted_by_name ? ' by ' + esc(j.converted_by_name) : ''} · registration no. ${j.serial_no}</span>` : ''}</span></div>` : ''}
+     ${match ? `<div class="banner amber">This phone number matches registered driver <a href="#/driver/${match.id}" data-close><b>${esc(match.full_name)}</b></a>. It may be the same person.</div>` : ''}
+@@ -155,3 +165,5 @@ function joiningForm(j = {}, preset = {}) {
+       <datalist id="visit-responses">${VISIT_RESPONSES.map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist>`, { hint: 'Pick a common answer or type your own.' })}
+-    ${field('Joined now', selectHTML('joined', YES_NO, visitJoined(v) ? 'yes' : 'no', { req: true, attrs: linked ? 'disabled' : '' }), { req: true, hint: linked ? 'Linked to a driver profile, so this stays Yes.' : '' })}
++    ${field('Registration status', linked || j.converted_driver_id ? selectHTML('joining_status', [['registered', REG.transferred[0]]], 'registered', { attrs: 'disabled' })
++      : selectHTML('joining_status', ['new_enquiry', 'verification_pending', 'documents_pending', 'registered', 'rejected'].concat(['approved', 'on_hold'].filter((k) => k === v.joining_status)).map((k) => [k, JOIN[k][0]]), v.joining_status || 'new_enquiry', { req: true }), { req: true, hint: linked ? 'Linked to a driver profile.' : 'Joined puts the person in Joined Registrations, ready to move to the Driver Database.' })}
++    ${field('Assigned admin', selectHTML('handled_by', staffOptions(v.handled_by), v.handled_by, { blank: isNew ? 'Me (automatic)' : 'Not assigned' }))}
+     ${field('Remark', `<textarea name="remarks" rows="3">${val(v.remarks)}</textarea>`, { full: true })}
+@@ -165,6 +177,6 @@ function joiningForm(j = {}, preset = {}) {
+   const m = openModal({
+-    title: isNew ? 'Add visitor' : j.full_name, wide: true, body,
+-    footer: isNew ? `<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>Save visitor</button>`
++    title: isNew ? 'New Registration' : j.full_name, wide: true, body,
++    footer: isNew ? `<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>Save registration</button>`
+       : `${isAdmin() ? '<button class="btn danger" data-del>Delete</button>' : ''}<span style="flex:1"></span>
+-        <button class="btn" type="button" data-visit>${ICON.plus} Record another visit</button>${canConvert ? '<button class="btn ok" type="button" data-conv>Register as driver</button>' : ''}
++        <button class="btn" type="button" data-visit>${ICON.plus} Record another visit</button>${canConvert ? '<button class="btn ok" type="button" data-conv>Move to Driver Database</button>' : ''}
+         <button class="btn" data-close>Close</button><button class="btn primary" data-submit>Save changes</button>`
+@@ -187,3 +199,3 @@ function joiningForm(j = {}, preset = {}) {
+       box.innerHTML = dup ? `<div class="banner amber" style="margin-top:0"><span><b>${esc(dup.full_name)}</b> is already in the register (${plural(visitCount(dup), 'visit')}, last ${esc(fmtDate(dup.visit_date) || 'date not recorded')}${visitJoined(dup) ? ', joined' : ''}). Saving records a new visit on that record – no duplicate.</span><button type="button" class="btn sm" data-open-dup>Open their record</button></div>` : '';
+-      btn.textContent = dup ? 'Record visit' : 'Save visitor';
++      btn.textContent = dup ? 'Record visit' : 'Save registration';
+       form.visit_count.disabled = !!dup;
+@@ -196,3 +208,3 @@ function joiningForm(j = {}, preset = {}) {
+     ['full_name', 'driver_uid', 'mobile', 'category', 'visit_date', 'priority', 'called', 'response', 'remarks', 'address'].forEach((k) => { const x = (fd[k] ?? '').trim(); row[k] = x === '' ? null : x; });
+-    if ('joined' in fd) row.joined = fd.joined;
++    ['joining_status', 'handled_by'].forEach((k) => { if (k in fd) row[k] = fd[k] || null; });
+     if ('visit_count' in fd) row.visit_count = Number(fd.visit_count);
+@@ -203,6 +215,6 @@ function joiningForm(j = {}, preset = {}) {
+     }
+-    if (isNew && dup) { delete row.visit_count; if (row.joined === 'no') delete row.joined; }
++    if (isNew && dup) delete row.visit_count;
+     const r = await api('saveJoining', { id: isNew ? null : j.id, row });
+     await afterSave(['joining']);
+-    toast(r && r.merged ? `Repeat visit recorded for ${dup ? dup.full_name : row.full_name} – now ${plural(r.visit_count, 'visit')}.` : isNew ? 'Visitor added.' : 'Changes saved.', 'ok');
++    toast(r && r.merged ? `Repeat visit recorded for ${dup ? dup.full_name : row.full_name} – now ${plural(r.visit_count, 'visit')}.` : isNew ? 'Registration saved.' : 'Changes saved.', 'ok');
+     render();
+@@ -219,8 +231,8 @@ function joiningForm(j = {}, preset = {}) {
+   };
+-  const c = m.el.querySelector('[data-conv]'); if (c) c.onclick = () => { m.close(); convertForm(j); };
++  const c = m.el.querySelector('[data-conv]'); if (c) c.onclick = () => { m.close(); transferForm(j); };
+   const del = m.el.querySelector('[data-del]');
+   if (del) del.onclick = async () => {
+-    if (!(await confirmBox(`Delete the office visit record of <b>${esc(j.full_name)}</b>? It is kept in the activity log.`, { danger: true, ok: 'Delete' }))) return;
++    if (!(await confirmBox(`Delete the registration of <b>${esc(j.full_name)}</b>? It is kept in the activity log.`, { danger: true, ok: 'Delete' }))) return;
+     try { await api('deleteJoining', { id: j.id }); } catch (e) { return toast(errMsg(e), 'err'); }
+-    m.close(); await afterSave(['joining']); toast('Office visit record deleted.', 'ok'); render();
++    m.close(); await afterSave(['joining']); toast('Registration deleted.', 'ok'); render();
+   };
+@@ -228,29 +240,47 @@ function joiningForm(j = {}, preset = {}) {
+ 
+-function convertForm(j) {
+-  // a visitor whose mobile matches a registered driver is probably that driver joining another category
++// Move to Driver Database: review the details, complete what is missing, then the server checks for duplicates
++// (Driver ID and phone number) and makes one driver record, even when two people press the button together.
++function transferForm(j) {
+   const match = j.matching_driver_id ? S.byId.get(j.matching_driver_id) : null;
+-  const uid0 = j.driver_uid || (match && match.driver_uid) || '';
+-  const body = `<form class="form" novalidate>
+-    <div class="full note">This creates <b>${esc(j.full_name)}</b> in the driver database with the name, mobile, vehicle number and remarks from this visit, and marks the visit as <b>Registered</b>. Documents uploaded for the visit move into the driver's folder in Google Drive.</div>
+-    ${match ? `<div class="full banner amber" style="margin:0">The mobile number matches registered driver <b>${esc(match.full_name)}</b> (${esc(match.driver_uid || 'no ID')} · ${esc(catNames(match))}). If it is the same person, keep their Driver ID: the visit is linked to their record and the category is added to it – no second record.</div>` : ''}
+-    ${field('Jugnoo Driver ID', `<input name="driver_uid" required value="${val(uid0)}" inputmode="numeric">`, { req: true })}
++  const m = openModal({ title: 'Move to Driver Database', wide: true, body: `<form class="form" novalidate>
++    <div class="full note">Check the details of registration no. <b>${j.serial_no}</b> and fill in what is missing. The registration itself is kept. Its documents move to the driver's folder in Google Drive.</div>
++    ${match ? `<div class="full banner amber" style="margin:0">The phone number matches registered driver&nbsp;<b>${esc(match.full_name)}</b> (${esc(match.driver_uid || 'no ID')}, ${esc(catNames(match))}). You will be asked whether it is the same person.</div>` : ''}
++    ${field('Name', `<input name="full_name" required value="${val(j.full_name)}" autocomplete="off">`, { req: true })}
++    ${field('Jugnoo Driver ID', `<input name="driver_uid" required value="${val(j.driver_uid || (match && match.driver_uid))}" inputmode="numeric" autocomplete="off">`, { req: true, hint: !j.driver_uid && match && match.driver_uid ? 'Taken from the matching driver. Change it if this is a different person.' : '' })}
++    ${field('Phone number', `<input name="mobile" required value="${val(j.mobile)}" inputmode="tel" autocomplete="off">`, { req: true })}
+     ${field('Vehicle category', selectHTML('category', catOptions(), j.category, { req: true, blank: 'Choose category' }), { req: true })}
+-    ${field('Registration date', `<input type="date" name="registration_date" value="${todayIST()}">`)}
+-    ${field('Status', selectHTML('status', [['active', 'Active'], ['inactive', 'Inactive']], 'active'))}
+-  </form>`;
+-  const m = openModal({ title: 'Register as driver', body, footer: `<button class="btn" data-close>Cancel</button><button class="btn ok" data-submit>Register driver</button>` });
++    ${field('Registration date', `<input type="date" name="registration_date" required value="${todayIST()}">`, { req: true })}
++    ${field('Status', selectHTML('status', [['active', 'Active'], ['inactive', 'Inactive']], 'active', { req: true }), { req: true })}
++    <div class="fieldset">Vehicle</div>
++    ${field('Vehicle registration number', `<input name="vehicle_reg_no" value="${val(j.vehicle_reg_no)}" autocomplete="off">`)}
++    ${field('Vehicle make', '<input name="vehicle_make" maxlength="60" autocomplete="off" placeholder="e.g. Maruti Suzuki">')}
++    ${field('Vehicle model', '<input name="vehicle_model" maxlength="60" autocomplete="off" placeholder="e.g. Alto K10">')}
++    ${field('Vehicle colour', '<input name="vehicle_colour" maxlength="40" autocomplete="off">')}
++    ${field('Vehicle model year', '<input name="vehicle_year" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="off" placeholder="e.g. 2021">')}
++    ${field('WhatsApp group', selectHTML('whatsapp_status', [['added', 'Added'], ['not_added', 'Not Added']], '', { blank: 'Not recorded' }))}
++    <div class="fieldset">From the registration</div>
++    ${field('Remarks', `<textarea name="remarks">${val(j.remarks)}</textarea>`, { full: true })}
++    <dl class="kv full">${[['Office visit date', fmtDate(j.visit_date) || j.visit_date_text], ['Visits', visitCount(j)], ['Assigned admin', j.handled_by_name], ['Address', j.address], ['Driving licence', j.dl_status], ['Documents submitted', (j.documents_submitted || []).join(', ')]].filter(([, x]) => x).map(([k, x]) => `<div><dt>${esc(k)}</dt><dd class="v" style="margin:0">${esc(x)}</dd></div>`).join('')}</dl>
++  </form>`, footer: '<button class="btn" data-close>Cancel</button><button class="btn ok" data-submit>Move to Driver Database</button>' });
+   bindForm(m, async (fd) => {
+-    const uid = fd.driver_uid.trim();
+-    const ex = S.drivers.find((x) => x.driver_uid && x.driver_uid.toLowerCase() === uid.toLowerCase());
+-    if (ex) {
+-      const has = hasCat(ex, fd.category);
+-      if (!(await confirmBox(`Driver ID <b>${esc(uid)}</b> is already registered: <b>${esc(ex.full_name)}</b> (${esc(catNames(ex))}).<br><br>${has ? `They are already in <b>${esc(CAT[fd.category])}</b>. Link this visit to their record?` : `Link this visit to their record and add <b>${esc(CAT[fd.category])}</b> as a service category?`} No second record is made.`, { ok: 'Link to existing driver', title: 'Driver already registered' }))) return false;
++    const t = (k) => { const x = (fd[k] ?? '').trim(); return x === '' ? null : x; };
++    const args = { joining_id: j.id, driver_uid: t('driver_uid'), category: fd.category, registration_date: t('registration_date'), status: fd.status,
++      row: Object.fromEntries(['full_name', 'mobile', 'vehicle_reg_no', 'vehicle_make', 'vehicle_model', 'vehicle_colour', 'vehicle_year', 'whatsapp_status', 'remarks'].map((k) => [k, t(k)])) };
++    let d, linkedTo = null;
++    for (;;) {
++      try { d = await api('convertJoining', args); break; } catch (e) {
++        if (e.code !== 'dup_driver') throw e;
++        const x = e.info, card = `<div class="chosen" style="margin-top:12px"><div style="flex:1"><b>${esc(x.full_name)}</b><br><span class="small muted">Driver ID ${esc(x.driver_uid || 'not recorded')} · ${esc(x.mobile || 'no phone')} · ${esc(CAT[x.category] || '')}${x.status ? ' · ' + esc(x.status) : ''}</span></div><a class="btn sm" href="#/driver/${x.id}" target="_blank" rel="noopener">Open</a></div>`;
++        const c = x.by === 'uid'
++          ? await chooseBox('Driver ID already registered', `This Driver ID already belongs to:${card}<p style="margin:12px 0 0">No second record can be made. If this is the same person, link the registration to that record${hasCat(S.byId.get(x.id), fd.category) ? '' : ` (<b>${esc(CAT[fd.category])}</b> is added as a service category)`}.</p>`, [['link', 'Same person, link to this driver', 'primary']])
++          : await chooseBox('Phone number already registered', `This phone number already belongs to:${card}<p style="margin:12px 0 0">Is <b>${esc(args.row.full_name)}</b> the same person?</p>`, [['new', 'Different person, add as new'], ['link', 'Same person, link to this driver', 'primary']]);
++        if (!c) return false;
++        if (c === 'link') { args.link_driver_id = x.id; linkedTo = x; } else args.same_phone_ok = true;
++      }
+     }
+-    const data = await api('convertJoining', {
+-      joining_id: j.id, driver_uid: uid, category: fd.category,
+-      registration_date: fd.registration_date || null, status: fd.status, existing_driver_id: ex ? ex.id : null
+-    });
+     await afterSave(['drivers', 'joining']);
+-    toast(ex ? `Visit linked to ${ex.full_name}${hasCat(ex, fd.category) ? '' : ' and ' + CAT[fd.category] + ' added'}.` : `${j.full_name} is now a registered driver.`, 'ok');
+-    location.hash = '#/driver/' + data.id;
++    render();
++    openModal({ title: d.already ? 'Already transferred' : linkedTo ? 'Registration linked' : 'Moved to the Driver Database', body: `<div class="banner green" style="margin-top:0"><b>${d.already ? 'This registration was already moved' + (d.transferred_by ? ' by ' + esc(d.transferred_by) : '') + '. No second driver was made.' : linkedTo ? 'The registration is linked to the existing driver. No second driver was made.' : 'One new driver record was made.'}</b></div>
++      <dl class="kv"><div><dt>Driver</dt><dd class="v" style="margin:0">${esc(d.full_name || '')}</dd></div><div><dt>Driver ID</dt><dd class="v mono" style="margin:0">${esc(d.driver_uid || 'not recorded')}</dd></div><div><dt>Registration no.</dt><dd class="v mono" style="margin:0">${j.serial_no}</dd></div><div><dt>Transfer status</dt><dd class="v" style="margin:0">${REG.transferred[0]}</dd></div></dl>`,
++      footer: `<button class="btn" data-close>Done</button><a class="btn primary" href="#/driver/${d.id}" data-close>Open driver profile</a>` });
+   });
+diff --git a/js/main.js b/js/main.js
+index cd07ff5..26912ca 100644
+--- a/js/main.js
++++ b/js/main.js
+@@ -12,3 +12,3 @@ function parseRoute() {
+   if (name === 'drivers' || name === 'joining') r.cat = parts[1] ? (parts[1] === 'none' ? 'none' : SLUG_CAT[parts[1]] || null) : null;
+-  if (name === 'driver') r.id = parts[1];
++  if (name === 'driver' || name === 'incident') r.id = parts[1];
+   return r;
+@@ -22,5 +22,6 @@ const NAV = [
+   ...CAT_ORDER.map((c) => ({ r: 'drivers', cat: c, label: CAT[c], sub: true, count: () => S.drivers.filter((d) => hasCat(d, c)).length })),
+-  { r: 'joining', label: 'Office Visit Register', icon: 'join', count: () => S.joining.filter((j) => JOIN_OPEN.includes(j.joining_status)).length },
+-  { r: 'photo-search', label: 'Driver photo search', icon: 'camera', show: () => photoSearchAllowed() },
+-  { r: 'vehicle-search', label: 'Vehicle photo search', icon: 'car', show: () => photoSearchAllowed() },
++  { r: 'joining', label: 'New Registration', icon: 'join', count: () => S.joining.filter((j) => JOIN_OPEN.includes(j.joining_status)).length },
++  { sec: 'Rides and customers' },
++  { r: 'incidents', label: 'Ride Incident Management', icon: 'alert', count: () => (S.incidents ? S.incidents.filter(incOpen).length : 0), alert: true },
++  { r: 'feedback', label: 'Customer Feedback Calls', icon: 'phone', count: () => (S.feedback ? S.feedback.filter(fbOpen).length : 0), alert: true },
+   { sec: 'Bans' },
+@@ -39,3 +40,3 @@ function shell(inner) {
+     if (n.show && !n.show()) return '';
+-    const on = r.name === n.r && (n.cat ? r.cat === n.cat : !(n.r === 'drivers' && r.cat)) || (n.r === 'drivers' && !n.cat && r.name === 'driver');
++    const on = r.name === n.r && (n.cat ? r.cat === n.cat : !(n.r === 'drivers' && r.cat)) || (n.r === 'drivers' && !n.cat && r.name === 'driver') || (n.r === 'incidents' && r.name === 'incident');
+     const c = n.count ? n.count() : null;
+@@ -73,2 +74,3 @@ const PAGES = {
+   staff: { html: pageStaff },
++  incidents: { html: pageIncidents }, incident: { html: () => pageIncident(S.route.id), after: afterIncident }, feedback: { html: pageFeedback },
+   'photo-search': { html: () => PHOTO_PAGE.html(), after: () => PHOTO_PAGE.after() },
+@@ -84,3 +86,3 @@ function render() {
+   if (location.hash !== lastHash && Object.keys(r.q).length) S.f[page] = Object.assign({}, r.q);
+-  const changedPage = S.page !== page || (location.hash !== lastHash && r.name === 'driver');
++  const changedPage = S.page !== page || (location.hash !== lastHash && (r.name === 'driver' || r.name === 'incident'));
+   lastHash = location.hash;
+@@ -94,2 +96,3 @@ function render() {
+   if (PAGES[page].after) PAGES[page].after();
++  careAfterRender();
+ }
+@@ -142,6 +145,6 @@ function bindSearch() {
+     hits = d.map((x) => ({ href: '#/driver/' + x.id, html: `<div class="avatar" style="width:32px;height:32px;font-size:12px;border-radius:8px">${esc(initials(x.full_name))}</div><div class="who"><b>${esc(x.full_name)}</b><small>${esc(x.driver_uid || 'no ID')} · ${esc(x.mobile || '')} · ${esc(catNames(x))}</small></div>${driverBanBadge(x) || statusPill(x.status)}` }))
+-      .concat(j.map((x) => ({ joining: x.id, html: `<div class="avatar" style="width:32px;height:32px;font-size:12px;border-radius:8px;background:var(--blue-bg);color:var(--blue)">${esc(initials(x.full_name))}</div><div class="who"><b>${esc(x.full_name)}</b><small>Office visit · ${esc(x.mobile || '')}${x.category ? ' · ' + esc(CAT[x.category]) : ''}</small></div>${joinPill(x.joining_status)}` })));
++      .concat(j.map((x) => ({ joining: x.id, html: `<div class="avatar" style="width:32px;height:32px;font-size:12px;border-radius:8px;background:var(--blue-bg);color:var(--blue)">${esc(initials(x.full_name))}</div><div class="who"><b>${esc(x.full_name)}</b><small>Registration · ${esc(x.mobile || '')}${x.category ? ' · ' + esc(CAT[x.category]) : ''}</small></div>${joinPill(x.joining_status)}` })));
+     hl = 0;
+-    drop.innerHTML = hits.length ? `${d.length ? '<div class="grp">REGISTERED DRIVERS</div>' : ''}${hits.map((h, i) => (i === d.length && j.length ? '<div class="grp">OFFICE VISITS / JOINING</div>' : '') + `<button type="button" data-i="${i}" class="${i === hl ? 'hl' : ''}">${h.html}</button>`).join('')}`
+-      : '<div class="empty" style="padding:16px">No driver or joining record found.</div>';
++    drop.innerHTML = hits.length ? `${d.length ? '<div class="grp">REGISTERED DRIVERS</div>' : ''}${hits.map((h, i) => (i === d.length && j.length ? '<div class="grp">REGISTRATIONS</div>' : '') + `<button type="button" data-i="${i}" class="${i === hl ? 'hl' : ''}">${h.html}</button>`).join('')}`
++      : '<div class="empty" style="padding:16px">No driver or registration found.</div>';
+     drop.classList.remove('hidden');
+@@ -249,3 +252,3 @@ async function refreshInBackground() {
+ // in version.json and in every ?v= in index.html, all to the same value.
+-const APP_VERSION = '2026-12-24.3';
++const APP_VERSION = '2026-12-28.1';
+ const UPDATE_KEY = 'jdms_update_try';
+diff --git a/js/pages.js b/js/pages.js
+index 8f6dc90..c79a71c 100644
+--- a/js/pages.js
++++ b/js/pages.js
+@@ -32,2 +32,4 @@ function staffTouchesDriver(d, s) { return [d.verified_by, d.whatsapp_added_by,
+ 
++const dashTile = ([l, n, href, col, alert]) => `<a class="stat ${alert && n ? 'alert' : ''}" href="${href}"><div class="lbl"><span class="dot" style="background:${col}"></span>${esc(l)}</div><div class="num">${n == null ? '…' : num(n)}</div></a>`;
++const dashGroup = ([title, tiles]) => `<div class="stat-group"><h2 class="grp">${esc(title)}</h2><div class="stats">${tiles.map(dashTile).join('')}</div></div>`;
+ function pageDashboard() {
+@@ -39,2 +41,3 @@ function pageDashboard() {
+   const c = (arr, fn) => arr.filter(fn).length;
++  const jq = datePart(f) + (f.cat ? '&cat=' + f.cat : ''), stage = (k) => c(jn, (j) => regStage(j) === k);
+   const groups = [
+@@ -47,7 +50,12 @@ function pageDashboard() {
+       ['Pending / not yet verified', c(drv, (d) => d.verification_status !== 'verified' && d.verification_status !== 'rejected'), '#/drivers?ver=open', 'var(--amber)']]],
+-    ['Office visits', [
+-      ['Total visitors', jn.length, '#/joining', 'var(--blue)'],
+-      ['Not joined', c(jn, (j) => !visitJoined(j)), '#/joining?joined=no', 'var(--amber)'],
+-      ['Joined', c(jn, visitJoined), '#/joining?joined=yes', 'var(--green)'],
+-      ['Follow-up required', c(jn, visitFollowUp), '#/joining?follow=1', 'var(--red)']]],
++    ['Registrations', [
++      ['Total visitors', jn.length, '#/joining?stage=' + jq, 'var(--blue)'],
++      ['Not joined yet', c(jn, (j) => !visitJoined(j)), '#/joining?joined=no' + jq, 'var(--amber)'],
++      ['Joined', c(jn, visitJoined), '#/joining?joined=yes' + jq, 'var(--green)'],
++      ['Follow-up required', c(jn, visitFollowUp), '#/joining?follow=1' + jq, 'var(--red)'],
++      ['New visitors', stage('new'), '#/joining?stage=new' + jq, 'var(--blue)'],
++      ['Registration in progress', stage('progress'), '#/joining?stage=progress' + jq, 'var(--purple)'],
++      ['Documents pending', stage('documents'), '#/joining?stage=documents' + jq, 'var(--amber)'],
++      ['Joined, waiting for transfer', stage('joined'), '#/joining?stage=joined' + jq, 'var(--green)', true],
++      ['Transferred to Driver Database', stage('transferred'), '#/joining?stage=transferred' + jq, 'var(--green)']]],
+     ['Bans', [
+@@ -70,5 +78,4 @@ function pageDashboard() {
+   const filtered = f.cat || f.staff || f.from || f.to;
+-  const tile = ([l, n, href, col, alert]) => `<a class="stat ${alert && n ? 'alert' : ''}" href="${href}"><div class="lbl"><span class="dot" style="background:${col}"></span>${esc(l)}</div><div class="num">${num(n)}</div></a>`;
+   const quick = [
+-    ['new-driver', ICON.plus, 'Add driver', 'primary'], ['new-joining', ICON.join, 'Add office visitor', ''],
++    ['new-driver', ICON.plus, 'Add driver', 'primary'], ['new-joining', ICON.join, 'New Registration', ''], ['new-incident', ICON.alert, 'Add New Incident', ''], ['new-feedback', ICON.phone, 'Add Feedback Call', ''],
+     ['new-ban', ICON.ban, 'Record ban', ''], ['focus-search', ICON.search, 'Find a driver', '']
+@@ -79,5 +86,6 @@ function pageDashboard() {
+   <div class="quick">${quick.map(([act, ic, label, cls, href]) => `<button type="button" class="qbtn ${cls}" data-act="${act}"${href ? ` data-href="${href}"` : ''}>${ic}<span>${esc(label)}</span></button>`).join('')}</div>
+-  <div class="filters">${optSel('cat', f.cat, catOptions(), 'All categories')}${staffSelect('staff', f.staff)}${dateRange(f)}${clearBtn(f)}</div>
+-  ${filtered ? '<p class="small muted" style="margin:-4px 0 12px">Date filter uses registration date (or date added) for drivers, visit date for office visits, and ban / unban dates. "Currently banned" always shows today.</p>' : ''}
+-  ${groups.map(([title, tiles]) => `<div class="stat-group"><h2 class="grp">${esc(title)}</h2><div class="stats">${tiles.map(tile).join('')}</div></div>`).join('')}
++  ${dateChips(f)}
++  <div class="filters">${optSel('cat', f.cat, catOptions(), 'All categories')}${staffSelect('staff', f.staff)}${dateRange(f, 'Custom dates')}${clearBtn(f)}</div>
++  ${filtered ? '<p class="small muted" style="margin:-4px 0 12px">Date filter uses registration date (or date added) for drivers, visit date for registrations, incident date, call date, and ban / unban dates. "Currently banned" always shows today.</p>' : ''}
++  ${groups.map(dashGroup).join('')}<div id="dash-care">${careGroups(f)}</div>
+   <div class="grid g2">
+@@ -88,3 +96,3 @@ function pageDashboard() {
+     </div></div>
+-    <div class="card"><div class="card-h"><h2>Office visits by category</h2><a class="small" href="#/joining">Open register →</a></div><div class="card-b">
++    <div class="card"><div class="card-h"><h2>Registrations by category</h2><a class="small" href="#/joining">Open register →</a></div><div class="card-b">
+       <div class="bars">${catRows.map((r) => `<div class="bar-row"><a href="#/joining/${CAT_SLUG[r.k]}">${esc(CAT[r.k])}</a>
+@@ -123,3 +131,3 @@ function activityList(rows) {
+ ACT.refresh = async (el) => withBusy(el, 'Refreshing…', async () => {
+-  try { await loadCore(null, { fresh: true }); } catch (e) { return toast(errMsg(e), 'err'); } // read the spreadsheet itself
++  try { await Promise.all([loadCore(null, { fresh: true }), loadCare(true)]); } catch (e) { return toast(errMsg(e), 'err'); } // read the spreadsheet itself
+   toast('Data refreshed.', 'ok'); render();
+@@ -233,3 +241,3 @@ function pageProfile(id) {
+   ${dupCount(d) ? `<div class="banner amber">This phone number is also used by ${S.drivers.filter((x) => x.id !== d.id && x.mobile_digits === d.mobile_digits).map((x) => `<a href="#/driver/${x.id}"><b>${esc(x.full_name)}</b>${x.driver_uid ? ' (' + esc(x.driver_uid) + ')' : ''}</a>`).join(', ')}. Check whether it is the same person.</div>` : ''}
+-  <nav class="jump" aria-label="Sections of this profile">${[['photos', 'Photos'], ['details', 'Details'], ['cats', 'Categories'], ['docs', 'Documents'], ['bans', `Bans (${bans.length})`], ['visits', `Office visits (${joins.length})`], ['activity', 'Activity']].map(([k, l]) => `<button type="button" data-act="jump" data-to="sec-${k}">${esc(l)}</button>`).join('')}</nav>
++  <nav class="jump" aria-label="Sections of this profile">${[['photos', 'Photos'], ['details', 'Details'], ['cats', 'Categories'], ['docs', 'Documents'], ['bans', `Bans (${bans.length})`], ['visits', `Office visits (${joins.length})`], ['care', 'Incidents & feedback'], ['activity', 'Activity']].map(([k, l]) => `<button type="button" data-act="jump" data-to="sec-${k}">${esc(l)}</button>`).join('')}</nav>
+   <div class="card photos-card" id="sec-photos"><div class="card-h"><h2>Photos</h2><span class="small muted">Stored in Google Drive · only signed-in staff can see them</span></div>
+@@ -291,2 +299,4 @@ function pageProfile(id) {
+   ], joins, { rowAttrs: (j) => `class="click" data-act="joining" data-id="${j.id}"`, pageSize: 100, cards: true }) : '<div class="note">No office visit recorded for this driver.</div>'}
++  <div class="sec-title" id="sec-care"><h2>Ride incidents and customer feedback</h2></div>
++  <div id="pro-care">${careOfDriver(d)}</div>
+   <div class="sec-title" id="sec-activity"><h2>Staff activity history</h2></div>
+@@ -369,3 +379,3 @@ ACT.joining = (el) => { const j = S.joining.find((x) => x.id === el.dataset.id);
+ 
+-// ---------------------------------------------------------------- office visit register
++// ---------------------------------------------------------------- new registration (the former office visit register)
+ // One record per person. Older links from the dashboard (?st=…) still work as a removable filter.
+@@ -384,3 +394,6 @@ function filterJoining(f, cat) {
+     if (f.follow && !visitFollowUp(j)) return false;
+-    return searchHit(f.q, j.full_name, j.mobile, j.driver_uid);
++    if (f.stage && regStage(j) !== f.stage) return false;
++    if (f.tr && (f.tr === 'yes') !== !!j.converted_driver_id) return false;
++    if ((f.from || f.to) && !inRange(visitLast(j), f.from, f.to)) return false;
++    return serialHit(f.q, j.serial_no) || searchHit(f.q, j.full_name, j.mobile, j.driver_uid);
+   });
+@@ -395,3 +408,3 @@ function pageJoining(cat) {
+   const all = S.joining, joined = all.filter(visitJoined).length;
+-  const on = (k) => (k === 'all' ? !f.joined && !f.follow : k === 'follow' ? !!f.follow : !f.follow && f.joined === k) ? 'on' : '';
++  const on = (k) => (f.stage ? false : k === 'all' ? !f.joined && !f.follow : k === 'follow' ? !!f.follow : !f.follow && f.joined === k) ? 'on' : '';
+   const card = (k, label, n, col, hint) => `<button type="button" class="stat ${on(k)}" data-act="visit-card" data-v="${k}" title="${esc(hint)}"><div class="lbl"><span class="dot" style="background:${col}"></span>${esc(label)}</div><div class="num">${num(n)}</div></button>`;
+@@ -399,17 +412,20 @@ function pageJoining(cat) {
+   const stChip = f.st ? `<span class="chip on">Status: ${esc(f.st === 'open' ? 'Open' : f.st === 'followup' ? 'Follow-up date due' : (JOIN[f.st] || [f.st])[0])} <button type="button" class="x" data-act="set-f" data-k="st" data-v="" aria-label="Remove status filter">×</button></span>` : '';
+-  return `<div class="ph"><div><h1>Office Visit Register</h1><p>One record per person who visits the office. A repeat visit updates the same record.</p></div>
+-    <div class="actions">${exportButtons('export-joining')}<button class="btn primary" data-act="new-joining">${ICON.plus} Add visitor</button></div></div>
++  return `<div class="ph"><div><h1>New Registration</h1><p>One record per person who visits the office. A repeat visit updates the same record.</p></div>
++    <div class="actions">${exportButtons('export-joining')}<button class="btn primary" data-act="new-joining">${ICON.plus} New Registration</button></div></div>
+   <div class="stats visit-stats">
+     ${card('all', 'Total Visitors', all.length, 'var(--blue)', 'Everyone in the register')}
+-    ${card('no', 'Not Joined', all.length - joined, 'var(--amber)', 'Joined now = No')}
+-    ${card('yes', 'Joined', joined, 'var(--green)', 'Joined now = Yes')}
++    ${card('no', 'Not Joined Yet', all.length - joined, 'var(--amber)', 'Everyone who has not joined')}
++    ${card('yes', 'Joined', joined, 'var(--green)', 'Everyone who joined, moved to the Driver Database or not')}
+     ${card('follow', 'Follow-up Required', all.filter(visitFollowUp).length, 'var(--red)', 'Not joined, and not called yet or High priority')}
+   </div>
+-  ${foldFilters(f, `
++  <div class="tabs">${[['', 'All Visitors'], ['new', 'New Visitors'], ['progress', 'In Progress'], ['documents', 'Documents Pending'], ['joined', 'Joined Registrations'], ['not_joined', 'Not Joined'], ['transferred', 'Transferred']].map(([k, l]) => { const n = k ? all.filter((j) => regStage(j) === k).length : all.length; return `<button class="${(f.stage || '') === k ? 'on' : ''}" data-act="reg-tab" data-v="${k}">${l}<span class="n ${k === 'joined' && n ? 'alert' : ''}">${num(n)}</span></button>`; }).join('')}</div>
++  ${f.stage === 'joined' ? '<div class="note" style="margin-bottom:12px">These people have joined but are not in the Driver Database yet. Press <b>Move to Driver Database</b> to check the details and add them.</div>' : ''}
++  ${foldFilters(Object.assign({}, f, { stage: '' }), `
+     ${optSel('cat', f.cat, catOptions().concat(noCat ? [['none', 'No category']] : []), 'All categories')}
+     ${optSel('pri', f.pri, Object.entries(PRIORITY).map(([k, v]) => [k, v[0] + ' priority']).concat([['none', 'Priority not set']]), 'Any priority')}
+-    ${optSel('joined', f.joined, [['no', 'Not joined'], ['yes', 'Joined']], 'Joined / not joined')}
++    ${optSel('joined', f.joined, [['no', 'Not joined yet'], ['yes', 'Joined']], 'Joined / not joined')}
++    ${optSel('tr', f.tr, [['no', 'Not transferred'], ['yes', 'Transferred']], 'Transfer: any')}
+     ${optSel('called', f.called, [['yes', 'Called'], ['no', 'Not called']], 'Called / not called')}
+-    ${stChip}${f.follow ? '<span class="chip on">Follow-up required <button type="button" class="x" data-act="set-f" data-k="follow" data-v="" aria-label="Remove follow-up filter">×</button></span>' : ''}${clearBtn(f)}`,
+-    `<input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search name, phone or Driver ID" aria-label="Search visitors">`)}
++    ${stChip}${f.follow ? '<span class="chip on">Follow-up required <button type="button" class="x" data-act="set-f" data-k="follow" data-v="" aria-label="Remove follow-up filter">×</button></span>' : ''}${dateRange(f, 'Visit date')}${clearBtn(Object.assign({}, f, { stage: '' }))}`,
++    `<input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search name, phone, Driver ID or serial no." aria-label="Search visitors">`)}
+   <div id="join-table">${joiningTable()}</div>`;
+@@ -420,2 +436,3 @@ function joiningTable() {
+   const rows = filterJoining(F('joining'));
++  if (F('joining').stage === 'joined' || F('joining').stage === 'transferred') return transferTable(rows);
+   return tableHTML('visits', [
+@@ -430,3 +447,3 @@ function joiningTable() {
+     { label: 'Response', cls: 'wrap', get: (j) => j.response ? `<span class="small">${esc(j.response)}</span>` : '<span class="muted small">—</span>', sort: (j) => j.response },
+-    { label: 'Joined', get: (j) => visitJoined(j) ? '<span class="pill green">Yes</span>' : '<span class="pill amber">No</span>', sort: (j) => (visitJoined(j) ? 1 : 2) },
++    { label: 'Status', get: (j) => (j.converted_driver_id ? pill('Transferred', 'dark') : regPill(j)), sort: (j) => Object.keys(REG).indexOf(regStage(j)) },
+     { label: 'Action', cls: 'act', nosort: true, get: (j) => `<button type="button" class="btn sm" data-act="joining" data-id="${j.id}">${ICON.edit} View / Edit</button>` }
+@@ -434,4 +451,22 @@ function joiningTable() {
+ }
++// Joined Registrations (waiting to be moved) and the ones already transferred
++function transferTable(rows) {
++  const done = F('joining').stage === 'transferred';
++  return tableHTML('visits-tr', [
++    { label: 'S.No', get: (j) => `<span class="mono">${j.serial_no}</span>`, sort: (j) => j.serial_no },
++    { label: 'Name', cls: 'name', get: (j) => `<b>${esc(j.full_name)}</b><small>${esc(j.mobile || 'no phone')}</small>`, sort: (j) => norm(j.full_name) },
++    { label: 'Driver ID', get: (j) => `<span class="mono">${esc(j.driver_uid || '') || '<span class="muted small">—</span>'}</span>`, sort: (j) => j.driver_uid },
++    { label: 'Category', get: (j) => j.category ? catPill(j.category) : '<span class="muted small">—</span>', sort: (j) => j.category },
++    { label: 'Visit Date', get: (j) => esc(fmtDate(j.visit_date) || j.visit_date_text || '') || '<span class="muted small">—</span>', sort: (j) => visitLast(j) },
++    { label: 'Status', get: (j) => (j.converted_driver_id ? pill('Transferred', 'dark') : regPill(j)), nosort: true },
++    { label: 'Assigned Admin', get: (j) => `<span class="small">${esc(j.handled_by_name || '') || '<span class="muted">—</span>'}</span>`, sort: (j) => j.handled_by_name },
++    { label: 'Remarks', cls: 'wrap', get: (j) => `<span class="small clamp">${esc(j.remarks || '') || '<span class="muted">—</span>'}</span>`, nosort: true },
++    { label: 'Transfer', cls: 'p2', get: (j) => { const d = S.byId.get(j.converted_driver_id), x = S.byId.get(j.matching_driver_id); return done ? `<span class="small">${d ? `<a href="#/driver/${d.id}">${esc(d.driver_uid || d.full_name)}</a>` : 'Linked'}</span><small>${esc(j.converted_by_name || 'Imported')}${j.converted_at ? ' · ' + esc(fmtDateTime(j.converted_at)) : ''}</small>` : `${pill('Not transferred', 'amber')}${x ? `<small>Phone matches driver ${esc(x.full_name)}</small>` : ''}`; }, sort: (j) => j.converted_at },
++    { label: 'Action', cls: 'act', nosort: true, get: (j) => (done ? (S.byId.has(j.converted_driver_id) ? `<button type="button" class="btn sm" data-act="go" data-href="#/driver/${j.converted_driver_id}">Open driver</button>` : '') : `<button type="button" class="btn sm ok two-line" data-act="transfer" data-id="${j.id}">Move to Driver Database</button>`) }
++  ], rows, { rowAttrs: (j) => `class="click" data-act="joining" data-id="${j.id}"`, empty: done ? 'Nothing transferred matches these filters.' : 'Nobody is waiting to be moved.', cards: true });
++}
++ACT.transfer = (el) => { const j = S.joining.find((x) => x.id === el.dataset.id); if (j) transferForm(j); };
++ACT['reg-tab'] = (el) => { const f = F('joining'); f.stage = el.dataset.v; f.joined = ''; f.follow = ''; f.st = ''; if (S.ui.visits) S.ui.visits.page = 0; if (S.ui['visits-tr']) S.ui['visits-tr'].page = 0; render(); };
+ ACT['visit-card'] = (el) => {
+-  const f = F('joining'), v = el.dataset.v;
++  const f = F('joining'), v = el.dataset.v; f.stage = '';
+   f.follow = v === 'follow' ? '1' : '';
+@@ -444,3 +479,3 @@ ACT['export-joining'] = (el) => {
+   const c = F('joining').cat;
+-  exportRows('Office Visit Register' + (c && c !== 'none' ? ' ' + CAT[c] : ''), [
++  exportRows('New Registration' + (c && c !== 'none' ? ' ' + CAT[c] : ''), [
+     ['Name', (j) => j.full_name], ['Driver ID', (j) => j.driver_uid], ['Phone Number', (j) => j.mobile], ['Category', (j) => CAT[j.category] || ''],
+@@ -448,6 +483,6 @@ ACT['export-joining'] = (el) => {
+     ['Called Him', (j) => j.called === 'yes' ? 'Yes' : j.called === 'no' ? 'No' : ''], ['His Response', (j) => j.response], ['Remark', (j) => j.remarks],
+-    ['Joined Now', (j) => visitJoined(j) ? 'Yes' : 'No'], ['Follow-up Required', (j) => visitFollowUp(j) ? 'Yes' : 'No'],
++    ['Registration Status', (j) => REG[regStage(j)][0]], ['Joined Now', (j) => visitJoined(j) ? 'Yes' : 'No'], ['Transfer Status', (j) => j.converted_driver_id ? 'Transferred' : 'Not transferred'], ['Transferred By', (j) => j.converted_by_name], ['Transfer Date and Time', (j) => fmtDateTime(j.converted_at)], ['Linked Driver ID', (j) => (S.byId.get(j.converted_driver_id) || {}).driver_uid], ['Follow-up Required', (j) => visitFollowUp(j) ? 'Yes' : 'No'],
+     ['Serial No', (j) => j.serial_no], ['Address', (j) => j.address], ['Registered Driver', (j) => j.converted_driver_id ? (S.byId.get(j.converted_driver_id) || {}).full_name : ''],
+-    ['Joining Status', (j) => (JOIN[j.joining_status] || [''])[0]], ['Vehicle Registration Number', (j) => j.vehicle_reg_no], ['Driving Licence Status', (j) => j.dl_status],
+-    ['Documents Submitted', (j) => (j.documents_submitted || []).join(', ')], ['Handled By', (j) => j.handled_by_name], ['Follow-up Date', (j) => j.follow_up_date],
++    ['Vehicle Registration Number', (j) => j.vehicle_reg_no], ['Driving Licence Status', (j) => j.dl_status],
++    ['Documents Submitted', (j) => (j.documents_submitted || []).join(', ')], ['Assigned Admin', (j) => j.handled_by_name], ['Follow-up Date', (j) => j.follow_up_date],
+     ['Recorded', (j) => fmtDateTime(j.created_at)], ['Source', (j) => j.source === 'import' ? `${j.source_sheet} row ${j.source_row}` : 'Entered in app']
+diff --git a/js/pages2.js b/js/pages2.js
+index dfd1a53..e3a7240 100644
+--- a/js/pages2.js
++++ b/js/pages2.js
+@@ -59,3 +59,5 @@ const ACTION_GROUPS = [
+   ['driver.', 'All driver changes'], ['driver.verification_verified', 'Driver verified'], ['driver.whatsapp_added', 'Added to WhatsApp'],
+-  ['ban.', 'Bans'], ['evidence.', 'Evidence'], ['file.', 'Documents'], ['photo.', 'Photos'], ['unban.', 'Unbans'], ['staff.', 'Staff'], ['settings.', 'Settings'], ['vehicle_model.', 'Vehicle models'], ['import.', 'Imports'], ['face.', 'Driver photo search'], ['vehicle.', 'Vehicle photo search']
++  ['ban.', 'Bans'], ['evidence.', 'Evidence'], ['file.', 'Documents'], ['photo.', 'Photos'], ['unban.', 'Unbans'], ['staff.', 'Staff'], ['settings.', 'Settings'], ['vehicle_model.', 'Vehicle models'], ['import.', 'Imports'], ['face.', 'Driver photo search'], ['vehicle.', 'Vehicle photo search'],
++  ['incident.', 'Ride incidents: all'], ['incident.call', 'Calls recorded'], ['incident.push|incident.call_push', 'Push notifications recorded'], ['incident.closed|incident.reopened', 'Incidents closed / reopened'],
++  ['feedback.', 'Customer feedback calls'], ['joining.status_changed', 'Registration status changed'], ['joining.converted', 'Moved to Driver Database'], ['driver.duplicate_warning', 'Duplicate warnings']
+ ];
+@@ -99,5 +101,7 @@ function drawActivity() {
+   const map = { 'driver.created': 'added', 'driver.verification_verified': 'verified', 'driver.whatsapp_added': 'wa', 'joining.created': 'visits', 'joining.visit': 'visits',
+-    'joining.converted': 'converted', 'ban.created': 'bans', 'ban.verified': 'bver', 'ban.rejected': 'brej', 'ban.cancelled': 'brej', 'unban.requested': 'ureq', 'unban.approved': 'uapp', 'unban.rejected': 'urej', 'evidence.uploaded': 'ev' };
++    'joining.converted': 'converted', 'ban.created': 'bans', 'ban.verified': 'bver', 'ban.rejected': 'brej', 'ban.cancelled': 'brej', 'unban.requested': 'ureq', 'unban.approved': 'uapp', 'unban.rejected': 'urej', 'evidence.uploaded': 'ev',
++    'incident.created': 'inc', 'incident.call': 'iact', 'incident.push': 'iact', 'incident.call_push': 'iact', 'incident.action': 'iact', 'feedback.created': 'fb' };
+   for (const a of (S.activity || [])) if (map[a.action] && a.actor_id && (!f.staff || a.actor_id === f.staff)) bump(a.actor_id, a.actor_name, map[a.action]);
+-  const cols = [['added', 'Drivers added'], ['verified', 'Drivers verified'], ['wa', 'Added to WhatsApp'], ['visits', 'Office visits'], ['converted', 'Registered'],
++  const cols = [['added', 'Drivers added'], ['verified', 'Drivers verified'], ['wa', 'Added to WhatsApp'], ['visits', 'Office visits'], ['converted', 'Moved to Driver Database'],
++    ['inc', 'Incidents added'], ['iact', 'Incident actions'], ['fb', 'Feedback calls'],
+     ['bans', 'Bans recorded'], ['ev', 'Evidence uploaded'], ['bver', 'Bans verified'], ['brej', 'Bans rejected / cancelled'], ['ureq', 'Unban requests'], ['uapp', 'Unbans approved'], ['urej', 'Unbans rejected']];
+diff --git a/styles.css b/styles.css
+index 382306d..7cb3fc8 100644
+--- a/styles.css
++++ b/styles.css
+@@ -463 +463,16 @@ a.dname:hover{text-decoration:underline}
+ @media (max-width:640px){.ps-btns .btn{flex:1 1 auto;min-width:0;padding-left:10px;padding-right:10px}#vs-draw-btn{flex-basis:100%}.vs-plate-row input{flex:none}}
++/* Ride incidents and customer feedback */
++.t td.p2 b{font-weight:600}.t td.p2 small{display:block;color:var(--muted);font-size:12.5px}.t td.name small{display:block;color:var(--muted);font-size:12.5px;font-weight:400}
++.t td.act .btn.two-line{height:auto;min-height:32px;padding-top:6px;padding-bottom:6px;white-space:normal;min-width:112px;max-width:118px;line-height:1.25;text-align:center;justify-content:center}
++.date-chips{margin-bottom:10px}
++.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
++.form>.hidden{display:none}
++.push{margin:6px 0 0;padding:10px 12px;border-left:3px solid var(--blue);background:var(--blue-bg);border-radius:0 9px 9px 0;white-space:pre-wrap;font-size:14px;color:var(--ink)}
++.act-text{white-space:pre-wrap;margin-top:4px}
++.inc-tl li>div>div{margin-top:5px}
++.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
++.fb-prev{padding:8px 0;border-bottom:1px solid var(--line2)}.fb-prev:last-child{border-bottom:0}
++.g3>.card .card-h .actions{flex-wrap:nowrap}
++@media (max-width:640px){.t td.p2 .clamp{-webkit-line-clamp:4}.date-chips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.date-chips .chip{flex:none}}
++.form>.err{grid-column:1/-1}.form>[data-ride]:empty,.form>[data-prev]:empty{display:none}
++@media (max-width:640px){.t.t-cards td.act .btn.two-line{max-width:none}}
