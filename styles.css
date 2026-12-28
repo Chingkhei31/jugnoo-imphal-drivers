@@ -480,3 +480,35 @@ a.dname:hover{text-decoration:underline}
 @media (min-width:641px) and (max-width:1420px){.visit-stats+.tabs button{padding:10px 7px;font-size:13.5px}.visit-stats+.tabs button .n{margin-left:4px;padding:1px 6px}#join-table .t td.act .btn.two-line{min-width:92px;max-width:98px;padding-left:6px;padding-right:6px}}
 @media (min-width:641px) and (max-width:1320px){#join-table .t th,#join-table .t td{padding-left:5px;padding-right:5px}}
 .inc-pw{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.inc-pw:empty{display:none}
+
+/* ---------- undo ---------- */
+.toast button{margin-left:12px;border:1px solid rgba(255,255,255,.7);background:rgba(255,255,255,.16);color:#fff;border-radius:8px;padding:5px 12px;font:inherit;font-weight:700;cursor:pointer}
+.toast button:hover{background:rgba(255,255,255,.3)}
+.undo-q{width:100%;height:42px;border:1px solid var(--line);border-radius:10px;padding:0 14px;font-size:15px;margin-bottom:8px}
+.undo-list{list-style:none;margin:0;padding:0}
+.undo-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.undo-row .txt{flex:1;min-width:0;overflow-wrap:anywhere}.undo-row .txt small{display:block;font-size:12.5px}
+.undo-row .btn,.undo-row .pill{flex:none}
+.undo-row.off .txt{opacity:.6}
+.undo-group>.undo-row{border-bottom:0;padding-bottom:4px}.undo-group{border-bottom:1px solid var(--line);padding-bottom:8px}
+.undo-group summary{cursor:pointer;font-size:13.5px;color:var(--muted)}.undo-group details ul{padding-left:14px}
+
+/* ---------- moving joined people to the Driver Database ---------- */
+.move-hint{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+.move-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-bottom:10px;position:sticky;top:64px;z-index:10}
+.pickw{display:inline-grid;place-items:center;width:40px;height:40px;margin:-8px;cursor:pointer}.pickw input{width:20px;height:20px;cursor:pointer}
+.moved-link{margin-top:14px}
+.move-review h3,.modal-b>h3{font-size:15px;margin:14px 0 6px}
+.move-ask,.move-ready{list-style:none;margin:0;padding:0}
+.move-ask li{border:1px solid var(--line);border-left:4px solid var(--amber);border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.move-ready li{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)}
+.move-review .who small,.move-ready .who small{display:block;font-size:12.5px}
+.move-review .q{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px}
+.move-review .q select,.move-review .q input{height:40px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font-size:15px;background:#fff;max-width:100%}
+.move-review summary{cursor:pointer;margin-top:12px}
+.move-prog{margin-top:14px}.move-prog .bar{height:10px;border-radius:6px;background:var(--line);overflow:hidden;margin-bottom:6px}.move-prog .bar span{display:block;height:100%;width:0;background:var(--green);transition:width .3s}
+.from-reg{margin-top:10px}
+@media (max-width:640px){
+  .undo-btn{padding:0 10px}.undo-btn span{display:none}
+  .move-bar .btn{width:100%}
+}
