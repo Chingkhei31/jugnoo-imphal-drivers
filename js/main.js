@@ -250,7 +250,7 @@ async function refreshInBackground() {
 // ---------------------------------------------------------------- automatic updates
 // The version of this copy of the app. When a new version is published, change it here,
 // in version.json and in every ?v= in index.html, all to the same value.
-const APP_VERSION = '2026-12-28.2';
+const APP_VERSION = '2026-12-28.3';
 const UPDATE_KEY = 'jdms_update_try';
 let updateTimer = null;
 let updateNoted = false;

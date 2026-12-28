@@ -6,11 +6,11 @@
 const INC_TYPE = { driver_missed: ['Driver Missed Ride', 'red'], driver_cancelled: ['Driver Cancelled Ride', 'amber'], customer_cancelled: ['Customer Cancelled Ride', 'purple'], other: ['Other', 'outline'] };
 const INC_REASON = {
   not_accepted: 'Driver did not accept the ride', no_reach: 'Driver accepted but did not reach pickup', no_response: 'Driver did not respond',
-  cancelled_after_accept: 'Driver cancelled after accepting', vehicle_mismatch: 'Customer cancelled due to vehicle mismatch', driver_behaviour: 'Customer cancelled due to driver behaviour',
+  cancelled_after_accept: 'Driver cancelled after accepting', pickup_far: 'Driver cancelled because pickup was too far', asked_cancel: 'Driver asked the customer to cancel', vehicle_problem: 'Driver\'s vehicle not working', vehicle_mismatch: 'Customer cancelled due to vehicle mismatch', driver_behaviour: 'Customer cancelled due to driver behaviour',
   extra_charges: 'Customer cancelled due to extra charges', driver_delay: 'Customer cancelled due to driver delay', no_pickup: 'Customer cancelled because driver did not reach pickup',
   booked_by_mistake: 'Customer booked by mistake', changed_plans: 'Customer changed plans', app_issue: 'App or technical issue', other: 'Other'
 };
-const INC_SERVICE = ['vehicle_mismatch', 'driver_behaviour', 'extra_charges', 'driver_delay', 'no_pickup'];
+const INC_SERVICE = ['asked_cancel', 'vehicle_mismatch', 'driver_behaviour', 'extra_charges', 'driver_delay', 'no_pickup'];
 const INC_STATUS = { new: ['New', 'blue'], pending_driver: ['Pending Driver Contact', 'amber'], pending_customer: ['Pending Customer Contact', 'amber'], investigating: ['Under Investigation', 'purple'],
   follow_up: ['Follow-up Required', 'red'], resolved: ['Resolved', 'green'], closed: ['Closed', 'grey'] };
 const INC_ACT = { called_driver: 'Called Driver', called_customer: 'Called Customer', push_driver: 'Sent Push Notification to Driver', push_customer: 'Sent Push Notification to Customer',
@@ -19,6 +19,7 @@ const CALL_OUT = { answered: ['Answered', 'green'], no_answer: ['No Answer', 'am
 const PUSH_TYPE = { warning: 'Warning', reminder: 'Reminder', information: 'Information', other: 'Other' };
 const PUSH_STATUS = { sent: 'Sent (delivery not confirmed)', delivered: 'Delivery confirmed by the system', failed: 'Failed', unknown: 'Not known' };
 const WHO = { driver: 'Driver', customer: 'Customer' };
+const YN = { yes: 'Yes', no: 'No' };
 const PROBLEM = { yes: 'Yes', no: 'No', investigate: 'Needs Investigation' };
 const FB_CAT = { driver_behaviour: 'Driver Behaviour', vehicle_condition: 'Vehicle Condition', vehicle_mismatch: 'Vehicle Mismatch', pricing: 'Pricing / Extra Charges', punctuality: 'Driver Punctuality',
   pickup: 'Pickup Experience', app_issue: 'App Issue', ride_experience: 'Ride Experience', satisfaction: 'Customer Satisfaction', other: 'Other' };
@@ -117,6 +118,7 @@ function filterIncidents(f) {
   const tab = INC_TABS.find((t) => t[0] === f.tab) || INC_TABS[0];
   return (S.incidents || []).filter((i) => tab[2](i) && (!f.type || i.incident_type === f.type) && (!f.reason || i.reason === f.reason) && (!f.st || i.status === f.st) && (!f.cat || i.vehicle_category === f.cat)
     && (!f.by || i.created_by === f.by) && (!f.asg || (f.asg === 'none' ? !i.assigned_to : i.assigned_to === f.asg)) && (!f.need || (f.need === 'call' ? incNeedsCall(i) : incOverdue(i)))
+    && (!f.push || (f.push === 'yes') === (i.push_sent === 'yes')) && (!f.warn || (f.warn === 'yes') === (i.warning_given === 'yes'))
     && inRange(i.incident_date, f.from, f.to) && (serialHit(f.q, i.inc_no) || searchHit(f.q, incNo(i), i.ride_id, i.customer_name, i.customer_mobile, i.driver_name, i.driver_uid, i.driver_mobile)));
 }
 const staffOpts = () => S.staff.map((s) => [s.id, s.full_name]);
@@ -133,18 +135,18 @@ function pageIncidents() {
   ${calls || due || f.need ? `<div class="chips"><button type="button" class="chip ${f.need === 'call' ? 'on' : ''}" data-act="set-f" data-k="need" data-v="${f.need === 'call' ? '' : 'call'}">Customers to call <span class="n">${num(calls)}</span></button><button type="button" class="chip ${f.need === 'due' ? 'on' : ''}" data-act="set-f" data-k="need" data-v="${f.need === 'due' ? '' : 'due'}">Follow-up date reached <span class="n">${num(due)}</span></button></div>` : ''}
   ${dateChips(f)}
   ${foldFilters(Object.assign({}, f, { tab: '' }), `${optSel('type', f.type, opts(INC_TYPE), 'Any type')}${optSel('reason', f.reason, opts(INC_REASON), 'Any reason')}${optSel('st', f.st, opts(INC_STATUS), 'Any status')}
-    ${optSel('cat', f.cat, catOptions(), 'All vehicle categories')}${optSel('by', f.by, staffOpts(), 'Added by: anyone')}${optSel('asg', f.asg, [['none', 'Not assigned']].concat(staffOpts()), 'Assigned to: anyone')}${dateRange(f, 'Date')}${clearBtn(Object.assign({}, f, { tab: '' }))}`,
+    ${optSel('cat', f.cat, catOptions(), 'All vehicle categories')}${optSel('by', f.by, staffOpts(), 'Added by: anyone')}${optSel('asg', f.asg, [['none', 'Not assigned']].concat(staffOpts()), 'Assigned to: anyone')}${optSel('push', f.push, [['yes', 'Push sent'], ['no', 'Push not sent']], 'Push: any')}${optSel('warn', f.warn, [['yes', 'Warning given'], ['no', 'No warning']], 'Warning: any')}${dateRange(f, 'Date')}${clearBtn(Object.assign({}, f, { tab: '' }))}`,
     `<input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search ride ID, incident no., customer or driver" aria-label="Search incidents">`)}
   <div id="inc-table">${incidentsTable()}</div>`;
 }
 function incidentsTable() {
   return tableHTML('incidents', [
-    { label: 'No.', cls: 'name', get: (i) => `<a class="dname mono" href="#/incident/${i.id}">${incNo(i)}</a><small>${esc(fmtDate(i.incident_date))}${i.incident_time ? ' · ' + fmtTime(i.incident_time) : ''}</small>`, sort: (i) => i.incident_date + (i.incident_time || '') + pad4(i.inc_no) },
+    { label: 'No.', cls: 'name', get: (i) => `<a class="dname mono" href="#/incident/${i.id}">${incNo(i)}</a><small>${esc(fmtDate(i.incident_date) || 'No date')}${i.incident_time ? ' · ' + fmtTime(i.incident_time) : ''}</small>`, sort: (i) => (i.incident_date || '') + (i.incident_time || '') + pad4(i.inc_no) },
     { label: 'Incident', cls: 'wrap p2', get: (i) => `${mpill(INC_TYPE, i.incident_type)}<span class="small" style="display:block;margin-top:3px">${esc(INC_REASON[i.reason] || '')}</span>`, sort: (i) => i.incident_type + i.reason },
     { label: 'Ride ID', get: (i) => `<span class="mono">${dash(i.ride_id)}</span>`, sort: (i) => i.ride_id },
     { label: 'Customer', cls: 'p2', get: (i) => who2(i.customer_name, i.customer_mobile), sort: (i) => norm(i.customer_name) },
     { label: 'Driver', cls: 'p2', get: (i) => who2(i.driver_name, [i.driver_uid && 'ID ' + i.driver_uid, i.vehicle_category && CAT[i.vehicle_category]].filter(Boolean).join(' · ')), sort: (i) => norm(i.driver_name) },
-    { label: 'Last action', cls: 'p2', get: (i) => (i.last_action ? `<span class="small">${esc(INC_ACT[i.last_action])}</span><small>${esc(i.last_action_by || '')} · ${plural(i.action_count, 'action')}</small>` : '<span class="muted small">No action yet</span>'), sort: (i) => i.last_action_at },
+    { label: 'Last action and push', cls: 'p2', get: (i) => `${i.last_action ? `<span class="small">${esc(INC_ACT[i.last_action])}</span><small>${i.last_action_by ? esc(i.last_action_by) + ' · ' : ''}${plural(i.action_count, 'action')}</small>` : '<span class="muted small">No action yet</span>'}<span class="inc-pw">${i.push_sent === 'yes' ? pill('Push sent', 'blue') : i.push_sent === 'no' ? pill('Push not sent', 'outline') : ''}${i.warning_given === 'yes' ? pill('Warning', 'red') : ''}</span>`, sort: (i) => i.last_action_at },
     { label: 'Follow-up', cls: 'p2', get: (i) => `<span class="small">${i.follow_up_date ? esc(fmtDate(i.follow_up_date)) : '<span class="muted">—</span>'}</span>${incOverdue(i) ? pill('Due', 'red') : ''}<small>${esc(i.assigned_to_name || '')}</small>`, sort: (i) => i.follow_up_date },
     { label: 'Status', cls: 'p2', get: (i) => `${mpill(INC_STATUS, i.status)}${incNeedsCall(i) && i.status !== 'pending_customer' ? '<br>' + pill('Call customer', 'amber') : ''}`, sort: (i) => Object.keys(INC_STATUS).indexOf(i.status) }
   ], filterIncidents(F('incidents')), { rowAttrs: (i) => `class="click" data-act="go" data-href="#/incident/${i.id}"`, empty: S.incidents.length ? 'No incidents match these filters.' : 'No incidents recorded yet. Press "Add New Incident" to record the first one.', cards: true, pageSize: 25, sizes: [25, 50] });
@@ -156,6 +158,7 @@ ACT['export-incidents'] = (el) => exportRows('Ride incidents', [
   ['Vehicle Category', (i) => CAT[i.vehicle_category]], ['Vehicle Details', (i) => i.vehicle_details], ['Status', (i) => lab(INC_STATUS, i.status)], ['Customer Contact Required', (i) => lab({ yes: 'Yes', no: 'No' }, i.contact_required)],
   ['Customer Contacted', (i) => lab({ yes: 'Yes', no: 'No' }, i.contacted)], ['Customer Calls', (i) => i.customer_calls], ['Actual Customer Feedback', (i) => i.customer_feedback], ['Problem Confirmed', (i) => PROBLEM[i.problem_confirmed]],
   ['Investigation Details', (i) => i.investigation], ['Further Action Required', (i) => i.further_action], ['Assigned Admin', (i) => i.assigned_to_name], ['Follow-up Date', (i) => i.follow_up_date], ['Final Remarks', (i) => i.final_remarks],
+  ['Rider Called', (i) => YN[i.driver_called]], ['Push Notification Sent', (i) => YN[i.push_sent]], ['Push Notification Message', (i) => i.push_message], ['Rider Response', (i) => i.driver_response], ['Warning Given', (i) => YN[i.warning_given]],
   ['Actions Recorded', (i) => i.action_count], ['Last Action', (i) => INC_ACT[i.last_action]], ['Last Action By', (i) => i.last_action_by], ['Feedback Calls', (i) => i.feedback_count], ['Added By', (i) => i.created_by_name], ['Added At', (i) => fmtDateTime(i.created_at)],
   ['Closed By', (i) => i.closed_by_name]], filterIncidents(F('incidents')), el.dataset.fmt);
 
@@ -171,10 +174,12 @@ function pageIncident(id) {
     <div class="actions">${closed ? (isManager() ? `<button class="btn primary" data-act="inc-case" data-id="${id}">Reopen incident</button>` : '<span class="small muted">Closed. An Admin or Manager can reopen it.</span>')
     : `<button class="btn primary" data-act="inc-action" data-id="${id}">${ICON.plus} Record action</button><button class="btn" data-act="inc-feedback" data-id="${id}">${ICON.phone} Add feedback call</button><button class="btn" data-act="inc-case" data-id="${id}">Update status</button><button class="btn" data-act="inc-edit" data-id="${id}">${ICON.edit} Edit</button>`}</div></div>
   <div class="grid g3">
-    <div class="card"><div class="card-h"><h2>Ride</h2></div><div class="card-b">${kvHTML([['Ride ID', esc(i.ride_id)], ['Date and time', esc(fmtDate(i.incident_date)) + (i.incident_time ? ', ' + fmtTime(i.incident_time) : '')], ['Vehicle category', esc(CAT[i.vehicle_category])], ['Vehicle details', esc(i.vehicle_details)], ['Description', esc(i.description)], ['Added by', `${esc(i.created_by_name)} · ${esc(fmtDateTime(i.created_at))}`]])}</div></div>
+    <div class="card"><div class="card-h"><h2>Ride</h2></div><div class="card-b">${kvHTML([['Ride ID', esc(i.ride_id)], ['Date and time', esc(fmtDate(i.incident_date) || 'Not recorded') + (i.incident_time ? ', ' + fmtTime(i.incident_time) : '')], ['Vehicle category', esc(CAT[i.vehicle_category])], ['Vehicle details', esc(i.vehicle_details)], ['Description', esc(i.description)], ['Added by', `${esc(i.created_by_name || 'Imported')} · ${esc(fmtDateTime(i.created_at))}`]])}</div></div>
     <div class="card"><div class="card-h"><h2>Customer</h2><span class="actions">${telBtn(i.customer_mobile)}</span></div><div class="card-b">${kvHTML([['Name', esc(i.customer_name)], ['Phone', esc(i.customer_mobile)], ['Contact required', lab({ yes: 'Yes', no: 'No' }, i.contact_required)], ['Contacted', lab({ yes: 'Yes', no: 'No' }, i.contacted)], ['Calls made', String(i.customer_calls || 0)], ['Actual feedback', esc(i.customer_feedback)]])}</div></div>
     <div class="card"><div class="card-h"><h2>Driver</h2><span class="actions">${telBtn(i.driver_mobile)}</span></div><div class="card-b">${kvHTML([['Name', d ? `<a href="#/driver/${d.id}">${esc(i.driver_name)}</a>` : esc(i.driver_name)], ['Driver ID', esc(i.driver_uid)], ['Phone', esc(i.driver_mobile)], ['Other incidents of this driver', i.driver_uid ? String(near.filter((x) => x.driver_uid === i.driver_uid).length) : '']])}${d ? driverBanBadge(d) : i.driver_uid || i.driver_name ? '<p class="small muted" style="margin:10px 0 0">Not found in the Driver Database by Driver ID.</p>' : ''}</div></div>
   </div>
+  <div class="card" style="margin-top:14px"><div class="card-h"><h2>Call, push notification and warning</h2></div><div class="card-b">${kvHTML([['Rider called', YN[i.driver_called]], ['Push notification sent', YN[i.push_sent]], ['Warning given', YN[i.warning_given]], ['Rider response', esc(i.driver_response)]])}
+    ${i.push_sent === 'yes' ? `<div class="small muted" style="margin-top:14px">Push notification message</div>${i.push_message ? `<blockquote class="push">${esc(i.push_message)}</blockquote>` : '<div class="muted">Not recorded</div>'}` : ''}</div></div>
   <div class="card" style="margin-top:14px"><div class="card-h"><h2>Investigation and outcome</h2></div><div class="card-b">${kvHTML([['Problem confirmed', PROBLEM[i.problem_confirmed]], ['Assigned admin', esc(i.assigned_to_name)], ['Follow-up date', esc(fmtDate(i.follow_up_date))], ['Investigation details', esc(i.investigation)], ['Further action required', esc(i.further_action)], ['Final remarks', esc(i.final_remarks)], ...(i.closed_at ? [['Closed', `${esc(i.closed_by_name)} · ${esc(fmtDateTime(i.closed_at))}`]] : [])])}</div></div>
   <div class="sec-title"><h2>Action history</h2>${closed ? '' : `<button class="btn sm" data-act="inc-action" data-id="${id}">${ICON.plus} Record action</button>`}</div>
   <div class="card"><div class="card-b" id="inc-actions"><div class="muted small">Loading…</div></div></div>
@@ -185,9 +190,9 @@ function pageIncident(id) {
 }
 const pushCls = { delivered: 'green', failed: 'red', sent: 'blue', unknown: 'outline' };
 function actionItem(a) {
-  const call = a.called_person ? `<div>${mpill(CALL_OUT, a.call_outcome)} <span class="small muted">Called ${WHO[a.called_person].toLowerCase()}</span>${a.response ? `<div class="act-text">${esc(a.response)}</div>` : ''}</div>` : '';
-  const push = a.push_message ? `<div>${pill(PUSH_TYPE[a.push_type] + ' notification to ' + WHO[a.push_to].toLowerCase(), 'blue')} ${pill(PUSH_STATUS[a.push_status] || '', pushCls[a.push_status] || 'outline')}<blockquote class="push">${esc(a.push_message)}</blockquote></div>` : '';
-  return `<li><span class="when">${esc(fmtDate(a.action_date))}${a.action_time ? '<br><b>' + fmtTime(a.action_time) + '</b>' : ''}</span><div><b>${esc(INC_ACT[a.action_type])}</b> <span class="muted">· ${esc(a.done_by_name || '')}${a.created_by !== a.done_by ? ` (entered by ${esc(a.created_by_name || '')})` : ''}</span>${call}${push}
+  const call = a.called_person ? `<div>${a.call_outcome ? mpill(CALL_OUT, a.call_outcome) : ''} <span class="small muted">Called ${WHO[a.called_person].toLowerCase()}</span>${a.response ? `<div class="act-text">${esc(a.response)}</div>` : ''}</div>` : '';
+  const push = a.push_to ? `<div>${pill((PUSH_TYPE[a.push_type] ? PUSH_TYPE[a.push_type] + ' notification to ' : 'Notification to ') + WHO[a.push_to].toLowerCase(), 'blue')} ${pill(PUSH_STATUS[a.push_status] || '', pushCls[a.push_status] || 'outline')}${a.push_message ? `<blockquote class="push">${esc(a.push_message)}</blockquote>` : '<div class="small muted">Message not recorded</div>'}</div>` : '';
+  return `<li><span class="when">${esc(fmtDate(a.action_date) || 'No date')}${a.action_time ? '<br><b>' + fmtTime(a.action_time) + '</b>' : ''}</span><div><b>${esc(INC_ACT[a.action_type])}</b> <span class="muted">· ${esc(a.done_by_name || 'imported')}${a.created_by !== a.done_by ? ` (entered by ${esc(a.created_by_name || '')})` : ''}</span>${call}${push}
     ${a.remarks ? `<div class="act-text">${esc(a.remarks)}</div>` : ''}${a.further_action ? `<div class="small"><b>Further action required:</b> ${esc(a.further_action)}</div>` : ''}</div></li>`;
 }
 async function afterIncident() {
@@ -206,7 +211,7 @@ function changeLog(rows) {
     ${a.changes && /updated$/.test(a.action) ? `<div class="small">${Object.entries(a.changes).map(([k, v]) => `${esc(k.replace(/_/g, ' '))}: <s class="muted">${esc(v[0] ?? 'blank')}</s> → ${esc(v[1] ?? 'blank')}`).join('<br>')}</div>` : ''}</div></li>`).join('')}</ul>`;
 }
 const careMini = (list) => tableHTML('care-mini', [
-  { label: 'Incident', cls: 'name', get: (i) => `<a class="dname mono" href="#/incident/${i.id}">${incNo(i)}</a><small>${esc(fmtDate(i.incident_date))}</small>`, nosort: true },
+  { label: 'Incident', cls: 'name', get: (i) => `<a class="dname mono" href="#/incident/${i.id}">${incNo(i)}</a><small>${esc(fmtDate(i.incident_date) || 'No date')}</small>`, nosort: true },
   { label: 'Type', cls: 'wrap p2', get: (i) => `${esc(lab(INC_TYPE, i.incident_type))}<small class="muted" style="display:block">${esc(INC_REASON[i.reason])}</small>`, nosort: true },
   { label: 'Driver', get: (i) => dash(i.driver_name), nosort: true }, { label: 'Customer', get: (i) => dash(i.customer_name || i.customer_mobile), nosort: true },
   { label: 'Status', get: (i) => mpill(INC_STATUS, i.status), nosort: true }], list, { cards: true, pageSize: 10, rowAttrs: (i) => `class="click" data-act="go" data-href="#/incident/${i.id}"` });
@@ -259,15 +264,22 @@ function bindRide(form, self, onChange) {
 const blankNames = (row, m) => Object.entries(m).filter(([k]) => !row[k]).map(([, l]) => l);
 
 function incidentForm(i) {
-  const isNew = !i, v = i || { incident_date: todayIST(), incident_time: nowTime(), incident_type: '', reason: '' }, newId = uid();
+  const isNew = !i, v = i || { incident_date: todayIST(), incident_time: nowTime(), incident_type: '', reason: '' }, newId = uid(), dated = isNew || !!i.incident_date;
   const m = openModal({ title: isNew ? 'Add New Incident' : 'Edit ' + incNo(i), wide: true, body: `<form class="form" novalidate>
     ${field('Incident type', selectHTML('incident_type', opts(INC_TYPE), v.incident_type, { req: true, blank: 'Choose' }), { req: true })}
     ${field('Reason', selectHTML('reason', opts(INC_REASON), v.reason, { req: true, blank: 'Choose' }), { req: true })}
-    ${field('Incident date', `<input type="date" name="incident_date" required max="${todayIST()}" value="${val(v.incident_date)}">`, { req: true })}
+    ${field('Incident date', `<input type="date" name="incident_date" ${dated ? 'required' : ''} max="${todayIST()}" value="${val(v.incident_date)}">`, { req: dated })}
     ${field('Incident time', `<input type="time" name="incident_time" value="${val(v.incident_time)}">`)}
     ${rideFields(v, [])}
     ${field('Vehicle details', `<input name="vehicle_details" value="${val(v.vehicle_details)}" maxlength="200" placeholder="e.g. MN01AB1234 · white Alto">`)}
     ${field('Description', `<textarea name="description" maxlength="4000" placeholder="Anything else that happened">${val(v.description)}</textarea>`, { full: true })}
+    <div class="fieldset">Call, push notification and warning</div>
+    ${field('Rider called', selectHTML('driver_called', YES_NO, v.driver_called, { blank: 'Not recorded' }))}
+    ${field('Push notification sent', selectHTML('push_sent', YES_NO, v.push_sent, { blank: 'Not recorded' }), { hint: 'Send it from the Jugnoo panel first. It is recorded here, not sent from here.' })}
+    <div class="full hidden" data-pushmsg>${field('Push notification message', `<textarea name="push_message" maxlength="4000" rows="4" placeholder="Paste the message exactly as you sent it">${val(v.push_message)}</textarea>`, { req: isNew || !!v.push_message || v.push_sent !== 'yes' })}</div>
+    ${field('Rider response', `<textarea name="driver_response" maxlength="4000" rows="2" placeholder="What did the rider say?">${val(v.driver_response)}</textarea>`)}
+    ${field('Warning given', selectHTML('warning_given', YES_NO, v.warning_given, { blank: 'Not recorded' }))}
+    ${isNew ? '<div class="fieldset">Follow-up</div>' : ''}
     ${isNew ? `<div class="full hidden" data-cust><div class="note" style="margin-bottom:10px">This reason may point to a service problem. Call the customer before deciding who was at fault.</div></div>
     ${field('Customer follow-up required', selectHTML('contact_required', YES_NO, '', { blank: 'Not decided' }), { hint: 'Yes puts it in the list of customers to call.' })}
     ${field('Assigned admin', selectHTML('assigned_to', staffOptions(), '', { blank: 'Not assigned' }))}
@@ -275,12 +287,14 @@ function incidentForm(i) {
   </form>`, footer: `<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>${isNew ? 'Save incident' : 'Save changes'}</button>` });
   const form = m.el.querySelector('form');
   bindRide(form, i && i.id);
+  const pushed = () => { const y = form.push_sent.value === 'yes'; form.querySelector('[data-pushmsg]').classList.toggle('hidden', !y); form.push_message.required = y && (isNew || !!v.push_message || v.push_sent !== 'yes'); };
+  form.push_sent.addEventListener('change', pushed); pushed();
   if (isNew) {
     const upd = () => { const svc = form.incident_type.value === 'customer_cancelled' && INC_SERVICE.includes(form.reason.value); m.el.querySelector('[data-cust]').classList.toggle('hidden', !svc); if (form.incident_type.value === 'customer_cancelled') form.contact_required.value = svc ? 'yes' : 'no'; };
     form.incident_type.addEventListener('change', upd); form.reason.addEventListener('change', upd);
   }
   bindForm(m, async (fd) => {
-    let row = formRow(fd, ['incident_type', 'reason', 'incident_date', 'incident_time', 'vehicle_details', 'description', 'contact_required', 'assigned_to', 'follow_up_date'].concat(RIDE_KEYS));
+    let row = formRow(fd, ['incident_type', 'reason', 'incident_date', 'incident_time', 'vehicle_details', 'description', 'contact_required', 'assigned_to', 'follow_up_date', 'driver_called', 'push_sent', 'push_message', 'driver_response', 'warning_given'].concat(RIDE_KEYS));
     if (!isNew) {
       row = changedOnly(row, i);
       if (!Object.keys(row).length) return true;
@@ -328,6 +342,7 @@ function actionForm(i) {
     <div data-push>${field('Notification type', selectHTML('push_type', opts(PUSH_TYPE), 'warning'), { req: true })}</div>
     <div data-push class="full">${field('Exact push notification message', '<textarea name="push_message" maxlength="4000" rows="4" placeholder="Paste the full message exactly as it was sent"></textarea>', { req: true })}</div>
     <div data-push>${field('Notification status', selectHTML('push_status', opts(PUSH_STATUS), 'sent'), { hint: 'Choose "Delivery confirmed" only if the system showed it.' })}</div>
+    <div class="full" data-warn>${field('Warning given to the rider', selectHTML('warning_given', YES_NO, '', { blank: i.warning_given ? 'Keep: ' + YN[i.warning_given] : 'Not recorded' }))}</div>
     <div class="fieldset">Next step</div>
     ${field('Further action required', '<input name="further_action" maxlength="500">', { full: true })}
     ${field('Remarks', '<textarea name="remarks" maxlength="4000"></textarea>', { full: true })}
@@ -347,7 +362,7 @@ function actionForm(i) {
   };
   form.addEventListener('change', upd); upd();
   bindForm(m, async (fd) => {
-    const row = formRow(fd, ['action_type', 'done_by', 'action_date', 'action_time', 'called_person', 'call_outcome', 'response', 'push_to', 'push_type', 'push_message', 'push_status', 'further_action', 'remarks', 'status', 'follow_up_date', 'final_remarks']);
+    const row = formRow(fd, ['action_type', 'done_by', 'action_date', 'action_time', 'called_person', 'call_outcome', 'response', 'push_to', 'push_type', 'push_message', 'push_status', 'warning_given', 'further_action', 'remarks', 'status', 'follow_up_date', 'final_remarks']);
     if (row.follow_up_date === (i.follow_up_date || null)) delete row.follow_up_date;
     await api('addIncidentAction', { incident_id: i.id, new_id: newId, row });
     toast('Action saved in the history.', 'ok'); render();
@@ -429,7 +444,7 @@ ACT['new-feedback'] = () => feedbackForm();
 ACT['fb-open'] = (el) => feedbackDetail(fbById(el.dataset.id));
 function fbCard(b) {
   return `<div class="ban-card ${fbOpen(b) ? 'pending' : ''}" style="cursor:pointer" data-act="fb-open" data-id="${b.id}"><div class="row1"><div><b class="mono">${fbNo(b)}</b> ${mpill(CALL_OUT, b.call_outcome)} ${b.satisfaction ? mpill(FB_RATE, b.satisfaction) : ''}</div>${mpill(FB_STATUS, b.status)}</div>
-    ${b.feedback ? `<div class="act-text">${esc(b.feedback)}</div>` : ''}<div class="small muted">${esc(fmtDate(b.call_date))}${b.call_time ? ', ' + fmtTime(b.call_time) : ''} · called by ${esc(b.called_by_name || '')}${b.customer_name ? ' · ' + esc(b.customer_name) : ''}${b.action_taken ? ' · Action: ' + esc(b.action_taken) : ''}</div></div>`;
+    ${b.feedback ? `<div class="act-text">${esc(b.feedback)}</div>` : ''}<div class="small muted">${esc(fmtDate(b.call_date))}${b.call_time ? ', ' + fmtTime(b.call_time) : ''}${b.called_by_name ? ' · called by ' + esc(b.called_by_name) : ''}${b.customer_name ? ' · ' + esc(b.customer_name) : ''}${b.action_taken ? ' · Action: ' + esc(b.action_taken) : ''}</div></div>`;
 }
 // earlier calls of the same customer or driver
 function fbEarlier(mobile, uidv, self) {
@@ -443,7 +458,7 @@ async function feedbackDetail(b) {
   const m = openModal({ title: `Feedback call ${fbNo(b)}`, wide: true, body: `<div class="badges" style="margin-bottom:12px">${mpill(CALL_OUT, b.call_outcome)} ${b.satisfaction ? mpill(FB_RATE, b.satisfaction) : ''} ${mpill(FB_STATUS, b.status)} ${b.inc_no ? `<a href="#/incident/${b.incident_id}" data-close>${pill('Linked to ' + incNo(b), 'purple')}</a>` : ''}</div>
     ${b.feedback ? `<blockquote class="push">${esc(b.feedback)}</blockquote>` : ''}
     ${kvHTML([['Customer', esc(b.customer_name)], ['Customer phone', esc(b.customer_mobile)], ['Ride ID', esc(b.ride_id)], ['Ride date', esc(fmtDate(b.ride_date))], ['Driver', b.driver_id && S.byId.has(b.driver_id) ? `<a href="#/driver/${b.driver_id}" data-close>${esc(b.driver_name)}</a>` : esc(b.driver_name)], ['Driver ID', esc(b.driver_uid)], ['Vehicle category', esc(CAT[b.vehicle_category])],
-      ['Called by', `${esc(b.called_by_name)} · ${esc(fmtDate(b.call_date))}${b.call_time ? ', ' + fmtTime(b.call_time) : ''}`], ['Feedback category', esc(FB_CAT[b.feedback_category])], ['Further action required', lab({ yes: 'Yes', no: 'No' }, b.further_action_required)], ['Action taken', esc(b.action_taken)], ['Follow-up date', esc(fmtDate(b.follow_up_date))], ['Remarks', esc(b.remarks)]])}
+      [b.called_by_name ? 'Called by' : 'Called', `${b.called_by_name ? esc(b.called_by_name) + ' · ' : ''}${esc(fmtDate(b.call_date))}${b.call_time ? ', ' + fmtTime(b.call_time) : ''}`], ['Feedback category', esc(FB_CAT[b.feedback_category])], ['Further action required', lab({ yes: 'Yes', no: 'No' }, b.further_action_required)], ['Action taken', esc(b.action_taken)], ['Follow-up date', esc(fmtDate(b.follow_up_date))], ['Remarks', esc(b.remarks)]])}
     <div style="margin-top:14px">${fbEarlierHTML(fbEarlier(b.customer_mobile, b.driver_uid, b.id), b.customer_mobile)}</div>
     <details style="margin-top:14px"><summary class="small"><b>Change history</b></summary><div data-log><div class="muted small">Loading…</div></div></details>`,
     footer: `<span class="actions" style="flex:1">${telBtn(b.customer_mobile)}</span><button class="btn" data-again>Record another call</button><button class="btn primary" data-edit>${ICON.edit} Edit</button>` });
