@@ -476,3 +476,6 @@ a.dname:hover{text-decoration:underline}
 @media (max-width:640px){.t td.p2 .clamp{-webkit-line-clamp:4}.date-chips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.date-chips .chip{flex:none}}
 .form>.err{grid-column:1/-1}.form>[data-ride]:empty,.form>[data-prev]:empty{display:none}
 @media (max-width:640px){.t.t-cards td.act .btn.two-line{max-width:none}}
+@media (min-width:641px){.visit-stats+.tabs{flex-wrap:wrap}}
+@media (min-width:641px) and (max-width:1420px){.visit-stats+.tabs button{padding:10px 7px;font-size:13.5px}.visit-stats+.tabs button .n{margin-left:4px;padding:1px 6px}#join-table .t td.act .btn.two-line{min-width:92px;max-width:98px;padding-left:6px;padding-right:6px}}
+@media (min-width:641px) and (max-width:1320px){#join-table .t th,#join-table .t td{padding-left:5px;padding-right:5px}}
