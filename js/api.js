@@ -9,7 +9,7 @@
 const SESSION_KEY = 'jdms_session_v1';
 const SMALL_UPLOAD = 5 * 1024 * 1024; // larger files are sent in pieces
 const READ_ACTIONS = new Set(['ping', 'whoami', 'bootstrap', 'activity', 'driverExtras', 'joiningFiles', 'joiningExtras', 'banFiles', 'banEvidence',
-  'allFiles', 'importBatches', 'importRows', 'fileData', 'fileChunk', 'thumbs', 'photoThumbs', 'driverPhotos', 'photosWithoutVersions', 'faceIndex', 'vehicleIndex']);
+  'allFiles', 'importBatches', 'importRows', 'fileData', 'fileChunk', 'thumbs', 'photoThumbs', 'driverPhotos', 'photosWithoutVersions', 'faceIndex', 'vehicleIndex', 'careData', 'careHistory']);
 
 const Session = {
   token: null,
@@ -20,6 +20,7 @@ const Session = {
     if (!t) DataCache.clear(); // signed out or sign-in expired: no copy of the data stays on this device
     if (!t && window.DMSFaces) window.DMSFaces.forget(); // and nothing of photo search
     if (!t && window.DMSVehicles) window.DMSVehicles.forget();
+    if (!t && typeof forgetCare === 'function') forgetCare(); // incidents and customer feedback
   },
   tag() { return this.token ? this.token.slice(-16) : ''; } // which sign-in a saved copy belongs to
 };
@@ -81,7 +82,7 @@ async function apiCall(action, args) {
   try { out = await res.json(); } catch (e) { throw new Error('The server sent an unexpected answer. Please try again.'); }
   if (!out.ok) {
     const err = new Error(out.error || 'Something went wrong.');
-    err.code = out.code;
+    err.code = out.code; err.info = out.info;
     if (out.code === 'auth' && action !== 'login' && action !== 'createLogin') {
       Session.save(null);
       if (onSignedOut) onSignedOut(err.message);

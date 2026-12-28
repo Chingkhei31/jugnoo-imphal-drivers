@@ -461,3 +461,18 @@ a.dname:hover{text-decoration:underline}
 .vs-vbox.in span{top:4px;left:4px}
 .ps-btns{display:flex;flex-wrap:wrap;gap:8px}
 @media (max-width:640px){.ps-btns .btn{flex:1 1 auto;min-width:0;padding-left:10px;padding-right:10px}#vs-draw-btn{flex-basis:100%}.vs-plate-row input{flex:none}}
+/* Ride incidents and customer feedback */
+.t td.p2 b{font-weight:600}.t td.p2 small{display:block;color:var(--muted);font-size:12.5px}.t td.name small{display:block;color:var(--muted);font-size:12.5px;font-weight:400}
+.t td.act .btn.two-line{height:auto;min-height:32px;padding-top:6px;padding-bottom:6px;white-space:normal;min-width:112px;max-width:118px;line-height:1.25;text-align:center;justify-content:center}
+.date-chips{margin-bottom:10px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.form>.hidden{display:none}
+.push{margin:6px 0 0;padding:10px 12px;border-left:3px solid var(--blue);background:var(--blue-bg);border-radius:0 9px 9px 0;white-space:pre-wrap;font-size:14px;color:var(--ink)}
+.act-text{white-space:pre-wrap;margin-top:4px}
+.inc-tl li>div>div{margin-top:5px}
+.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.fb-prev{padding:8px 0;border-bottom:1px solid var(--line2)}.fb-prev:last-child{border-bottom:0}
+.g3>.card .card-h .actions{flex-wrap:nowrap}
+@media (max-width:640px){.t td.p2 .clamp{-webkit-line-clamp:4}.date-chips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.date-chips .chip{flex:none}}
+.form>.err{grid-column:1/-1}.form>[data-ride]:empty,.form>[data-prev]:empty{display:none}
+@media (max-width:640px){.t.t-cards td.act .btn.two-line{max-width:none}}

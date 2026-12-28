@@ -21,13 +21,19 @@ const catNames = (d) => driverCats(d).map((c) => CAT[c]).join(', ');
 const banInCat = (b, c) => { const d = S.byId.get(b.driver_id); return d ? hasCat(d, c) : b.driver_category === c; };
 
 const JOIN = {
-  new_enquiry: ['New Enquiry', 'blue'], documents_pending: ['Documents Pending', 'amber'],
-  verification_pending: ['Verification Pending', 'amber'], approved: ['Approved', 'purple'],
-  registered: ['Registered', 'green'], rejected: ['Rejected', 'red'], on_hold: ['On Hold', 'grey']
+  new_enquiry: ['New Visitor', 'blue'], documents_pending: ['Documents Pending', 'amber'],
+  verification_pending: ['Registration in Progress', 'purple'], approved: ['Approved', 'purple'],
+  registered: ['Joined', 'green'], rejected: ['Not Joined', 'red'], on_hold: ['On Hold', 'grey']
 };
+// New Registration: the stage shown to staff. Transferred = Joined and linked to a driver record.
+const REG = { new: ['New Visitor', 'blue'], progress: ['Registration in Progress', 'purple'], documents: ['Documents Pending', 'amber'], joined: ['Joined', 'green'], not_joined: ['Not Joined', 'red'],
+  transferred: ['Transferred to Driver Database', 'dark'] };
+const REG_OF = { new_enquiry: 'new', documents_pending: 'documents', registered: 'joined', rejected: 'not_joined' };
+const regStage = (j) => (j.converted_driver_id ? 'transferred' : REG_OF[j.joining_status] || 'progress');
+const regPill = (j) => pill(REG[regStage(j)][0], REG[regStage(j)][1]);
 const JOIN_ORDER = Object.keys(JOIN);
 const JOIN_OPEN = ['new_enquiry', 'documents_pending', 'verification_pending', 'approved', 'on_hold'];
-// Office Visit Register
+// New Registration (the former Office Visit Register)
 const PRIORITY = { high: ['High', 'red'], medium: ['Medium', 'amber'], low: ['Low', 'blue'] };
 const YES_NO = [['yes', 'Yes'], ['no', 'No']];
 const VISIT_RESPONSES = ['Interested, will join', 'Will come with documents', 'Thinking about it', 'Asked to call later', 'Did not pick up', 'Number not reachable', 'Not interested', 'Joined another company'];
@@ -63,8 +69,8 @@ const ACTION_LABEL = {
   'driver.whatsapp_added': 'Added to WhatsApp group', 'driver.whatsapp_removed': 'WhatsApp status changed',
   'driver.activated': 'Driver set Active', 'driver.deactivated': 'Driver set Inactive', 'driver.category_changed': 'Main category changed',
   'driver.category_added': 'Service category added', 'driver.category_removed': 'Service category removed',
-  'joining.created': 'Office visit recorded', 'joining.visit': 'Visited again', 'joining.updated': 'Joining record edited', 'joining.status_changed': 'Joining status changed',
-  'joining.converted': 'Registered from joining', 'joining.deleted': 'Joining record deleted',
+  'joining.created': 'Office visit recorded', 'joining.visit': 'Visited again', 'joining.updated': 'Registration edited', 'joining.status_changed': 'Registration status changed',
+  'joining.converted': 'Moved to Driver Database', 'joining.deleted': 'Joining record deleted',
   'ban.created': 'Ban recorded', 'ban.verified': 'Ban verified', 'ban.rejected': 'Ban rejected', 'ban.cancelled': 'Ban cancelled',
   'ban.unbanned': 'Ban closed (unbanned)', 'evidence.uploaded': 'Evidence uploaded',
   'unban.requested': 'Unban requested', 'unban.approved': 'Unban approved', 'unban.rejected': 'Unban rejected',
@@ -75,7 +81,10 @@ const ACTION_LABEL = {
   'photo.driver': 'Driver photo', 'photo.vehicle': 'Vehicle photo', 'photo.optimised': 'Photo copies created',
   'vehicle_model.added': 'Vehicle model added', 'vehicle_model.updated': 'Vehicle model changed',
   'face.search': 'Driver photo search', 'face.confirmed': 'Identity confirmed (photo search)', 'face.index_updated': 'Driver photo search prepared',
-  'vehicle.search': 'Vehicle photo search', 'vehicle.confirmed': 'Vehicle confirmed (vehicle search)', 'vehicle.index_updated': 'Vehicle photo search prepared'
+  'vehicle.search': 'Vehicle photo search', 'vehicle.confirmed': 'Vehicle confirmed (vehicle search)', 'vehicle.index_updated': 'Vehicle photo search prepared',
+  'incident.created': 'Incident added', 'incident.updated': 'Incident edited', 'incident.status_changed': 'Incident status changed', 'incident.closed': 'Incident closed', 'incident.reopened': 'Incident reopened',
+  'incident.call': 'Call recorded', 'incident.push': 'Push notification recorded', 'incident.call_push': 'Call and push notification recorded', 'incident.action': 'Incident action recorded',
+  'feedback.created': 'Feedback call added', 'feedback.updated': 'Feedback call edited', 'driver.duplicate_warning': 'Duplicate driver warning'
 };
 
 // ---------------------------------------------------------------- helpers
@@ -249,6 +258,19 @@ async function restoreCache() {
   return true;
 }
 
+// A full list arrived (t = server time when it was read). A record saved while the list was on its way is newer: keep it.
+function putList(k, rows, t) {
+  const seen = S.seen[k], late = new Map();
+  if (seen && t) seen.by.forEach((at, id) => { if (at > t) late.set(id, at); });
+  if (late.size && Array.isArray(S[k]) && Array.isArray(rows)) {
+    const mine = S[k].filter((x) => late.has(x.id)), at = new Map(rows.map((x, i) => [x.id, i]));
+    const fresh = mine.filter((x) => { if (at.has(x.id)) { rows[at.get(x.id)] = x; return false; } return true; });
+    const kept = new Set(mine.map((x) => x.id));
+    rows = fresh.concat(rows.filter((x) => !late.has(x.id) || kept.has(x.id))); // late but not on screen = deleted meanwhile
+  }
+  S[k] = rows;
+  S.seen[k] = { t, by: late };
+}
 async function loadCore(parts, opts = {}) {
   const seq = S.syncSeq || 0;
   const want = parts || ['staff', 'settings', 'drivers', 'joining', 'bans', 'unbans', 'vehicle_models'];
@@ -259,8 +281,7 @@ async function loadCore(parts, opts = {}) {
   if (d.me) S.me = d.me;
   for (const k of want) {
     if (d[k] === undefined) continue;
-    S[k] = unpackRows(d[k]);
-    S.seen[k] = { t: d.t || 0, by: new Map() }; // server time of this full list
+    putList(k, unpackRows(d[k]), d.t || 0);
   }
   // a save answered while this list was on its way: its records are newer, so read once more
   if ((S.syncSeq || 0) !== seq && !opts.again) return loadCore(parts, Object.assign({}, opts, { again: true }));
@@ -296,6 +317,8 @@ function applySync(s) {
   merge('bans', s.bans, (a, b) => b.ban_no - a.ban_no);
   merge('unbans', s.unbans, (a, b) => tsOf(b.created_at) - tsOf(a.created_at));
   merge('joining', s.joining, (a, b) => b.serial_no - a.serial_no);
+  if (S.incidents) merge('incidents', s.incidents, (a, b) => b.inc_no - a.inc_no);
+  if (S.feedback) merge('feedback', s.feedback, (a, b) => b.fb_no - a.fb_no);
   if (s.staff && newer('staff', '*')) S.staff = s.staff;
   if (s.settings && newer('settings', '*')) S.settings = s.settings;
   if (s.vehicle_models && newer('vehicle_models', '*')) S.vehicle_models = s.vehicle_models;
@@ -351,7 +374,7 @@ function openModal({ title, body, footer, wide, onClose }) {
   bg.addEventListener('click', (e) => {
     if (e.target.closest('[data-close]') || (e.target === bg && bg.dataset.downOnBg)) m.close();
   });
-  setTimeout(() => { const f = bg.querySelector('input:not([type=hidden]):not([type=checkbox]),select,textarea'); if (f && window.innerWidth > 700) f.focus(); }, 30);
+  setTimeout(() => { const f = bg.querySelector('input:not([type=hidden]):not([type=checkbox]),select,textarea'); if (f && window.innerWidth > 700 && !bg.contains(document.activeElement)) f.focus(); }, 30);
   return m;
 }
 document.addEventListener('keydown', (e) => {
@@ -447,7 +470,7 @@ function tableHTML(key, cols, rows, { rowAttrs, pageSize = 50, empty = 'Nothing 
   if (st.page >= pages) st.page = pages - 1;
   const slice = sorted.slice(st.page * pageSize, st.page * pageSize + pageSize);
   const head = cols.map((c, i) => `<th class="${c.nosort ? 'nosort' : ''}${c.hcls ? ' ' + c.hcls : ''}" ${c.nosort ? '' : `data-act="sort" data-t="${key}" data-i="${i}"`}>${esc(c.label)}${st.sort === i ? `<span class="arr">${st.dir === 'asc' ? '▲' : '▼'}</span>` : ''}</th>`).join('');
-  const body = slice.length ? slice.map((r) => `<tr ${rowAttrs ? rowAttrs(r) : ''}>${cols.map((c) => `<td class="${c.cls || ''}"${cards ? ` data-label="${esc(c.label)}"` : ''}>${c.get(r) ?? ''}</td>`).join('')}</tr>`).join('')
+  const body = slice.length ? slice.map((r) => `<tr ${rowAttrs ? rowAttrs(r) : ''}>${cols.map((c) => `<td class="${c.cls || ''}"${cards ? ` data-label="${esc(c.label)}"` : ''}>${/\bp2\b/.test(c.cls) ? `<div>${c.get(r) ?? ''}</div>` : c.get(r) ?? ''}</td>`).join('')}</tr>`).join('')
     : `<tr><td colspan="${cols.length}"><div class="empty">${esc(empty)}</div></td></tr>`;
   const from = sorted.length ? st.page * pageSize + 1 : 0;
   const sizeSel = sizes ? `<label class="ps">Show <select data-ps="${key}" aria-label="Rows per page">${sizes.map((n) => `<option value="${n}" ${n === pageSize ? 'selected' : ''}>${n}</option>`).join('')}</select> per page</label>` : '';

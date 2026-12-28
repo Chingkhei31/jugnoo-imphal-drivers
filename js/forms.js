@@ -57,7 +57,7 @@ function driverForm(d = {}, preset = {}) {
   fm.vehicle_make.addEventListener('input', fillModels);
   fillModels();
   bindForm(m, async (fd) => {
-    const row = {};
+    const row = {}, flags = {};
     const keys = ['full_name', 'driver_uid', 'mobile', 'category', 'registration_date', 'status', 'whatsapp_status', 'whatsapp_added_by',
       'whatsapp_note', 'verification_status', 'verified_by', 'verification_date', 'physical_verification', 'digital_verification',
       'vehicle_reg_no', 'vehicle_ownership', 'call_status', 'call_dates', 'office_visit', 'timeline_days', 'hq_suspension_status', 'remarks',
@@ -92,8 +92,18 @@ function driverForm(d = {}, preset = {}) {
       const same = S.drivers.filter((x) => x.id !== d.id && x.mobile_digits === mk);
       if (same.length === 1 && (await offerExisting(same[0], 'mobile number'))) return;
       if (same.length && !(await confirmBox(`This mobile number is already used by ${same.map((x) => `<b>${esc(x.full_name)}</b> (${esc(x.driver_uid || 'no ID')})`).join(', ')}. Save anyway?`, { ok: 'Save anyway' }))) return false;
+      if (same.length) flags.same_phone_ok = true; // the server checks again and keeps a note of it
     }
-    const res = await api('saveDriver', { id: isNew ? null : d.id, row });
+    let res;
+    try { res = await api('saveDriver', Object.assign({ id: isNew ? null : d.id, row }, flags)); } catch (e) {
+      if (e.code === 'dup_registration') { // joined at the office, not moved yet
+        const c = await chooseBox('Already in New Registration', esc(e.message), [['open', 'Open that registration', 'primary'], ['add', 'Different person, add anyway']]);
+        const j = S.joining.find((x) => x.id === e.info.id);
+        if (c === 'open' && j) { setTimeout(() => transferForm(j), 0); return true; }
+        if (c !== 'add') return false;
+        res = await api('saveDriver', Object.assign({ row, registration_ok: true }, flags));
+      } else throw e;
+    }
     await afterSave(['drivers']);
     toast(isNew ? 'Driver added.' : 'Changes saved.', 'ok');
     if (isNew) location.hash = '#/driver/' + res.id; else render();
@@ -119,7 +129,7 @@ async function deleteDriver(d) {
   location.hash = '#/drivers';
 }
 
-// ---------------------------------------------------------------- office visit register: one form to add, view and edit
+// ---------------------------------------------------------------- new registration: one form to add, view and edit
 // joiningForm({}, preset) adds a visitor; joiningDetail(j) / joiningForm(j) open the complete record for viewing and editing.
 function visitDupOf(mobile, uid, selfId) {
   const mk = mobileKey(mobile), u = (uid || '').trim().toLowerCase();
@@ -134,12 +144,12 @@ function joiningForm(j = {}, preset = {}) {
   const match = !isNew && !linked && j.matching_driver_id ? S.byId.get(j.matching_driver_id) : null;
   const legacy = [
     ['Vehicle registration no.', v.vehicle_reg_no], ['Driving licence', v.dl_status], ['Documents submitted', (v.documents_submitted || []).join(', ')],
-    ['Handled by', v.handled_by_name], ['Follow-up date', fmtDate(v.follow_up_date)], ['Joining status', !isNew && !['new_enquiry', 'registered'].includes(v.joining_status) ? (JOIN[v.joining_status] || [''])[0] : ''],
+    ['Follow-up date', fmtDate(v.follow_up_date)],
     ['Old sheet visit date', !v.visit_date ? v.visit_date_text : '']
   ].filter(([, x]) => x);
-  const info = isNew ? '' : `<div class="visit-info small muted"><b>${plural(visitCount(j), 'visit')}</b> · last ${esc(fmtDate(j.visit_date) || j.visit_date_text || 'date not recorded')} · recorded ${esc(fmtDateTime(j.created_at))}${j.created_by_name ? ' by ' + esc(j.created_by_name) : j.source === 'import' ? ` (from ${esc(j.source_sheet || 'old sheet')})` : ''}</div>`;
+  const info = isNew ? '' : `<div class="visit-info small muted">Registration no. <b class="mono">${j.serial_no}</b> · <b>${plural(visitCount(j), 'visit')}</b> · last ${esc(fmtDate(j.visit_date) || j.visit_date_text || 'date not recorded')} · recorded ${esc(fmtDateTime(j.created_at))}${j.created_by_name ? ' by ' + esc(j.created_by_name) : j.source === 'import' ? ` (from ${esc(j.source_sheet || 'old sheet')})` : ''}</div>`;
   const body = `${info}
-    ${linked ? `<div class="banner green">Registered as driver: <a href="#/driver/${linked.id}" data-close><b>${esc(linked.full_name)}</b> · ${esc(linked.driver_uid || '')}</a></div>` : ''}
+    ${linked ? `<div class="banner green"><span>Transferred to the Driver Database: <a href="#/driver/${linked.id}" data-close><b>${esc(linked.full_name)}</b> · Driver ID ${esc(linked.driver_uid || 'not recorded')}</a>${j.converted_at ? `<br><span class="small">${esc(fmtDateTime(j.converted_at))}${j.converted_by_name ? ' by ' + esc(j.converted_by_name) : ''} · registration no. ${j.serial_no}</span>` : ''}</span></div>` : ''}
     ${match ? `<div class="banner amber">This phone number matches registered driver <a href="#/driver/${match.id}" data-close><b>${esc(match.full_name)}</b></a>. It may be the same person.</div>` : ''}
     <div id="visit-dup"></div>
     <form class="form" novalidate>
@@ -153,7 +163,9 @@ function joiningForm(j = {}, preset = {}) {
     ${field('Called him', selectHTML('called', YES_NO, v.called, { blank: 'Not recorded' }))}
     ${field('His response', `<input name="response" list="visit-responses" maxlength="300" value="${val(v.response)}" autocomplete="off" placeholder="Choose or type">
       <datalist id="visit-responses">${VISIT_RESPONSES.map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist>`, { hint: 'Pick a common answer or type your own.' })}
-    ${field('Joined now', selectHTML('joined', YES_NO, visitJoined(v) ? 'yes' : 'no', { req: true, attrs: linked ? 'disabled' : '' }), { req: true, hint: linked ? 'Linked to a driver profile, so this stays Yes.' : '' })}
+    ${field('Registration status', linked || j.converted_driver_id ? selectHTML('joining_status', [['registered', REG.transferred[0]]], 'registered', { attrs: 'disabled' })
+      : selectHTML('joining_status', ['new_enquiry', 'verification_pending', 'documents_pending', 'registered', 'rejected'].concat(['approved', 'on_hold'].filter((k) => k === v.joining_status)).map((k) => [k, JOIN[k][0]]), v.joining_status || 'new_enquiry', { req: true }), { req: true, hint: linked ? 'Linked to a driver profile.' : 'Joined puts the person in Joined Registrations, ready to move to the Driver Database.' })}
+    ${field('Assigned admin', selectHTML('handled_by', staffOptions(v.handled_by), v.handled_by, { blank: isNew ? 'Me (automatic)' : 'Not assigned' }))}
     ${field('Remark', `<textarea name="remarks" rows="3">${val(v.remarks)}</textarea>`, { full: true })}
     <details class="full visit-more" ${!isNew && j.document_count ? 'data-docs' : ''}><summary>More details</summary>
       <div class="form" style="margin-top:10px">${field('Address', `<input name="address" value="${val(v.address)}">`, { full: true })}</div>
@@ -163,10 +175,10 @@ function joiningForm(j = {}, preset = {}) {
   </form>`;
   const canConvert = !isNew && !j.converted_driver_id && j.joining_status !== 'rejected';
   const m = openModal({
-    title: isNew ? 'Add visitor' : j.full_name, wide: true, body,
-    footer: isNew ? `<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>Save visitor</button>`
+    title: isNew ? 'New Registration' : j.full_name, wide: true, body,
+    footer: isNew ? `<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>Save registration</button>`
       : `${isAdmin() ? '<button class="btn danger" data-del>Delete</button>' : ''}<span style="flex:1"></span>
-        <button class="btn" type="button" data-visit>${ICON.plus} Record another visit</button>${canConvert ? '<button class="btn ok" type="button" data-conv>Register as driver</button>' : ''}
+        <button class="btn" type="button" data-visit>${ICON.plus} Record another visit</button>${canConvert ? '<button class="btn ok" type="button" data-conv>Move to Driver Database</button>' : ''}
         <button class="btn" data-close>Close</button><button class="btn primary" data-submit>Save changes</button>`
   });
   const form = m.el.querySelector('form'), btn = m.el.querySelector('[data-submit]');
@@ -185,7 +197,7 @@ function joiningForm(j = {}, preset = {}) {
     const check = () => {
       dup = visitDupOf(form.mobile.value, form.driver_uid.value, null);
       box.innerHTML = dup ? `<div class="banner amber" style="margin-top:0"><span><b>${esc(dup.full_name)}</b> is already in the register (${plural(visitCount(dup), 'visit')}, last ${esc(fmtDate(dup.visit_date) || 'date not recorded')}${visitJoined(dup) ? ', joined' : ''}). Saving records a new visit on that record – no duplicate.</span><button type="button" class="btn sm" data-open-dup>Open their record</button></div>` : '';
-      btn.textContent = dup ? 'Record visit' : 'Save visitor';
+      btn.textContent = dup ? 'Record visit' : 'Save registration';
       form.visit_count.disabled = !!dup;
     };
     form.mobile.addEventListener('input', check); form.driver_uid.addEventListener('input', check);
@@ -194,17 +206,17 @@ function joiningForm(j = {}, preset = {}) {
   bindForm(m, async (fd) => {
     const row = {};
     ['full_name', 'driver_uid', 'mobile', 'category', 'visit_date', 'priority', 'called', 'response', 'remarks', 'address'].forEach((k) => { const x = (fd[k] ?? '').trim(); row[k] = x === '' ? null : x; });
-    if ('joined' in fd) row.joined = fd.joined;
+    ['joining_status', 'handled_by'].forEach((k) => { if (k in fd) row[k] = fd[k] || null; });
     if ('visit_count' in fd) row.visit_count = Number(fd.visit_count);
     if (isNew && !dup) {
       const mk = mobileKey(row.mobile);
       const reg = mk.length === 10 && S.drivers.find((x) => x.mobile_digits === mk);
       if (reg && !(await confirmBox(`This phone number belongs to registered driver <b>${esc(reg.full_name)}</b> (${esc(reg.driver_uid || 'no ID')}, ${esc(catNames(reg))}). Save the visit anyway?`, { ok: 'Save anyway' }))) return false;
     }
-    if (isNew && dup) { delete row.visit_count; if (row.joined === 'no') delete row.joined; }
+    if (isNew && dup) delete row.visit_count;
     const r = await api('saveJoining', { id: isNew ? null : j.id, row });
     await afterSave(['joining']);
-    toast(r && r.merged ? `Repeat visit recorded for ${dup ? dup.full_name : row.full_name} – now ${plural(r.visit_count, 'visit')}.` : isNew ? 'Visitor added.' : 'Changes saved.', 'ok');
+    toast(r && r.merged ? `Repeat visit recorded for ${dup ? dup.full_name : row.full_name} – now ${plural(r.visit_count, 'visit')}.` : isNew ? 'Registration saved.' : 'Changes saved.', 'ok');
     render();
   });
   if (isNew) return;
@@ -217,42 +229,60 @@ function joiningForm(j = {}, preset = {}) {
       m.close(); render();
     } catch (err) { b.disabled = false; toast(errMsg(err), 'err'); }
   };
-  const c = m.el.querySelector('[data-conv]'); if (c) c.onclick = () => { m.close(); convertForm(j); };
+  const c = m.el.querySelector('[data-conv]'); if (c) c.onclick = () => { m.close(); transferForm(j); };
   const del = m.el.querySelector('[data-del]');
   if (del) del.onclick = async () => {
-    if (!(await confirmBox(`Delete the office visit record of <b>${esc(j.full_name)}</b>? It is kept in the activity log.`, { danger: true, ok: 'Delete' }))) return;
+    if (!(await confirmBox(`Delete the registration of <b>${esc(j.full_name)}</b>? It is kept in the activity log.`, { danger: true, ok: 'Delete' }))) return;
     try { await api('deleteJoining', { id: j.id }); } catch (e) { return toast(errMsg(e), 'err'); }
-    m.close(); await afterSave(['joining']); toast('Office visit record deleted.', 'ok'); render();
+    m.close(); await afterSave(['joining']); toast('Registration deleted.', 'ok'); render();
   };
 }
 
-function convertForm(j) {
-  // a visitor whose mobile matches a registered driver is probably that driver joining another category
+// Move to Driver Database: review the details, complete what is missing, then the server checks for duplicates
+// (Driver ID and phone number) and makes one driver record, even when two people press the button together.
+function transferForm(j) {
   const match = j.matching_driver_id ? S.byId.get(j.matching_driver_id) : null;
-  const uid0 = j.driver_uid || (match && match.driver_uid) || '';
-  const body = `<form class="form" novalidate>
-    <div class="full note">This creates <b>${esc(j.full_name)}</b> in the driver database with the name, mobile, vehicle number and remarks from this visit, and marks the visit as <b>Registered</b>. Documents uploaded for the visit move into the driver's folder in Google Drive.</div>
-    ${match ? `<div class="full banner amber" style="margin:0">The mobile number matches registered driver <b>${esc(match.full_name)}</b> (${esc(match.driver_uid || 'no ID')} · ${esc(catNames(match))}). If it is the same person, keep their Driver ID: the visit is linked to their record and the category is added to it – no second record.</div>` : ''}
-    ${field('Jugnoo Driver ID', `<input name="driver_uid" required value="${val(uid0)}" inputmode="numeric">`, { req: true })}
+  const m = openModal({ title: 'Move to Driver Database', wide: true, body: `<form class="form" novalidate>
+    <div class="full note">Check the details of registration no. <b>${j.serial_no}</b> and fill in what is missing. The registration itself is kept. Its documents move to the driver's folder in Google Drive.</div>
+    ${match ? `<div class="full banner amber" style="margin:0">The phone number matches registered driver&nbsp;<b>${esc(match.full_name)}</b> (${esc(match.driver_uid || 'no ID')}, ${esc(catNames(match))}). You will be asked whether it is the same person.</div>` : ''}
+    ${field('Name', `<input name="full_name" required value="${val(j.full_name)}" autocomplete="off">`, { req: true })}
+    ${field('Jugnoo Driver ID', `<input name="driver_uid" required value="${val(j.driver_uid || (match && match.driver_uid))}" inputmode="numeric" autocomplete="off">`, { req: true, hint: !j.driver_uid && match && match.driver_uid ? 'Taken from the matching driver. Change it if this is a different person.' : '' })}
+    ${field('Phone number', `<input name="mobile" required value="${val(j.mobile)}" inputmode="tel" autocomplete="off">`, { req: true })}
     ${field('Vehicle category', selectHTML('category', catOptions(), j.category, { req: true, blank: 'Choose category' }), { req: true })}
-    ${field('Registration date', `<input type="date" name="registration_date" value="${todayIST()}">`)}
-    ${field('Status', selectHTML('status', [['active', 'Active'], ['inactive', 'Inactive']], 'active'))}
-  </form>`;
-  const m = openModal({ title: 'Register as driver', body, footer: `<button class="btn" data-close>Cancel</button><button class="btn ok" data-submit>Register driver</button>` });
+    ${field('Registration date', `<input type="date" name="registration_date" required value="${todayIST()}">`, { req: true })}
+    ${field('Status', selectHTML('status', [['active', 'Active'], ['inactive', 'Inactive']], 'active', { req: true }), { req: true })}
+    <div class="fieldset">Vehicle</div>
+    ${field('Vehicle registration number', `<input name="vehicle_reg_no" value="${val(j.vehicle_reg_no)}" autocomplete="off">`)}
+    ${field('Vehicle make', '<input name="vehicle_make" maxlength="60" autocomplete="off" placeholder="e.g. Maruti Suzuki">')}
+    ${field('Vehicle model', '<input name="vehicle_model" maxlength="60" autocomplete="off" placeholder="e.g. Alto K10">')}
+    ${field('Vehicle colour', '<input name="vehicle_colour" maxlength="40" autocomplete="off">')}
+    ${field('Vehicle model year', '<input name="vehicle_year" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="off" placeholder="e.g. 2021">')}
+    ${field('WhatsApp group', selectHTML('whatsapp_status', [['added', 'Added'], ['not_added', 'Not Added']], '', { blank: 'Not recorded' }))}
+    <div class="fieldset">From the registration</div>
+    ${field('Remarks', `<textarea name="remarks">${val(j.remarks)}</textarea>`, { full: true })}
+    <dl class="kv full">${[['Office visit date', fmtDate(j.visit_date) || j.visit_date_text], ['Visits', visitCount(j)], ['Assigned admin', j.handled_by_name], ['Address', j.address], ['Driving licence', j.dl_status], ['Documents submitted', (j.documents_submitted || []).join(', ')]].filter(([, x]) => x).map(([k, x]) => `<div><dt>${esc(k)}</dt><dd class="v" style="margin:0">${esc(x)}</dd></div>`).join('')}</dl>
+  </form>`, footer: '<button class="btn" data-close>Cancel</button><button class="btn ok" data-submit>Move to Driver Database</button>' });
   bindForm(m, async (fd) => {
-    const uid = fd.driver_uid.trim();
-    const ex = S.drivers.find((x) => x.driver_uid && x.driver_uid.toLowerCase() === uid.toLowerCase());
-    if (ex) {
-      const has = hasCat(ex, fd.category);
-      if (!(await confirmBox(`Driver ID <b>${esc(uid)}</b> is already registered: <b>${esc(ex.full_name)}</b> (${esc(catNames(ex))}).<br><br>${has ? `They are already in <b>${esc(CAT[fd.category])}</b>. Link this visit to their record?` : `Link this visit to their record and add <b>${esc(CAT[fd.category])}</b> as a service category?`} No second record is made.`, { ok: 'Link to existing driver', title: 'Driver already registered' }))) return false;
+    const t = (k) => { const x = (fd[k] ?? '').trim(); return x === '' ? null : x; };
+    const args = { joining_id: j.id, driver_uid: t('driver_uid'), category: fd.category, registration_date: t('registration_date'), status: fd.status,
+      row: Object.fromEntries(['full_name', 'mobile', 'vehicle_reg_no', 'vehicle_make', 'vehicle_model', 'vehicle_colour', 'vehicle_year', 'whatsapp_status', 'remarks'].map((k) => [k, t(k)])) };
+    let d, linkedTo = null;
+    for (;;) {
+      try { d = await api('convertJoining', args); break; } catch (e) {
+        if (e.code !== 'dup_driver') throw e;
+        const x = e.info, card = `<div class="chosen" style="margin-top:12px"><div style="flex:1"><b>${esc(x.full_name)}</b><br><span class="small muted">Driver ID ${esc(x.driver_uid || 'not recorded')} · ${esc(x.mobile || 'no phone')} · ${esc(CAT[x.category] || '')}${x.status ? ' · ' + esc(x.status) : ''}</span></div><a class="btn sm" href="#/driver/${x.id}" target="_blank" rel="noopener">Open</a></div>`;
+        const c = x.by === 'uid'
+          ? await chooseBox('Driver ID already registered', `This Driver ID already belongs to:${card}<p style="margin:12px 0 0">No second record can be made. If this is the same person, link the registration to that record${hasCat(S.byId.get(x.id), fd.category) ? '' : ` (<b>${esc(CAT[fd.category])}</b> is added as a service category)`}.</p>`, [['link', 'Same person, link to this driver', 'primary']])
+          : await chooseBox('Phone number already registered', `This phone number already belongs to:${card}<p style="margin:12px 0 0">Is <b>${esc(args.row.full_name)}</b> the same person?</p>`, [['new', 'Different person, add as new'], ['link', 'Same person, link to this driver', 'primary']]);
+        if (!c) return false;
+        if (c === 'link') { args.link_driver_id = x.id; linkedTo = x; } else args.same_phone_ok = true;
+      }
     }
-    const data = await api('convertJoining', {
-      joining_id: j.id, driver_uid: uid, category: fd.category,
-      registration_date: fd.registration_date || null, status: fd.status, existing_driver_id: ex ? ex.id : null
-    });
     await afterSave(['drivers', 'joining']);
-    toast(ex ? `Visit linked to ${ex.full_name}${hasCat(ex, fd.category) ? '' : ' and ' + CAT[fd.category] + ' added'}.` : `${j.full_name} is now a registered driver.`, 'ok');
-    location.hash = '#/driver/' + data.id;
+    render();
+    openModal({ title: d.already ? 'Already transferred' : linkedTo ? 'Registration linked' : 'Moved to the Driver Database', body: `<div class="banner green" style="margin-top:0"><b>${d.already ? 'This registration was already moved' + (d.transferred_by ? ' by ' + esc(d.transferred_by) : '') + '. No second driver was made.' : linkedTo ? 'The registration is linked to the existing driver. No second driver was made.' : 'One new driver record was made.'}</b></div>
+      <dl class="kv"><div><dt>Driver</dt><dd class="v" style="margin:0">${esc(d.full_name || '')}</dd></div><div><dt>Driver ID</dt><dd class="v mono" style="margin:0">${esc(d.driver_uid || 'not recorded')}</dd></div><div><dt>Registration no.</dt><dd class="v mono" style="margin:0">${j.serial_no}</dd></div><div><dt>Transfer status</dt><dd class="v" style="margin:0">${REG.transferred[0]}</dd></div></dl>`,
+      footer: `<button class="btn" data-close>Done</button><a class="btn primary" href="#/driver/${d.id}" data-close>Open driver profile</a>` });
   });
 }
 
