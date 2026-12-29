@@ -59,7 +59,7 @@ const ACTION_GROUPS = [
   ['driver.', 'All driver changes'], ['driver.verification_verified', 'Driver verified'], ['driver.whatsapp_added', 'Added to WhatsApp'],
   ['ban.', 'Bans'], ['evidence.', 'Evidence'], ['file.', 'Documents'], ['photo.', 'Photos'], ['unban.', 'Unbans'], ['staff.', 'Staff'], ['settings.', 'Settings'], ['vehicle_model.', 'Vehicle models'], ['import.', 'Imports'], ['face.', 'Driver photo search'], ['vehicle.', 'Vehicle photo search'],
   ['incident.', 'Ride incidents: all'], ['incident.call', 'Calls recorded'], ['incident.push|incident.call_push', 'Push notifications recorded'], ['incident.closed|incident.reopened', 'Incidents closed / reopened'],
-  ['complaint.', 'Complaints: all'], ['complaint.created', 'Complaints registered'], ['complaint.followup', 'Complaint follow-ups'], ['feedback.', 'Customer feedback calls'], ['undo.', 'Undone changes'], ['joining.status_changed', 'Registration status changed'], ['joining.converted', 'Moved to Driver Database'], ['driver.duplicate_warning', 'Duplicate warnings']
+  ['case.|casenote.', 'Reckless / irregular driver cases'], ['case.verified', 'Violations verified'], ['case.linked_|case.unlinked', 'Records linked to cases'], ['warning.', 'Driver warnings'], ['complaint.', 'Complaints: all'], ['complaint.created', 'Complaints registered'], ['complaint.followup', 'Complaint follow-ups'], ['feedback.', 'Customer feedback calls'], ['undo.', 'Undone changes'], ['joining.status_changed', 'Registration status changed'], ['joining.converted', 'Moved to Driver Database'], ['driver.duplicate_warning', 'Duplicate warnings']
 ];
 function pageActivity() {
   const f = F('activity');
@@ -366,6 +366,8 @@ ACT.backup = async (el) => {
       { name: 'Joining', cols: j(joining), rows: joining },
       { name: 'Bans', cols: j(S.bans), rows: S.bans },
       { name: 'Complaints', cols: j(S.complaints || []), rows: S.complaints || [] },
+      { name: 'Driver cases', cols: j(S.cases || []), rows: S.cases || [] }, { name: 'Case links', cols: j(S.case_links || []), rows: S.case_links || [] }, { name: 'Case remarks', cols: j(S.case_remarks || []), rows: S.case_remarks || [] },
+      { name: 'Driver warnings', cols: j(S.case_warnings || []), rows: S.case_warnings || [] }, { name: 'Old driver remarks', cols: j(S.case_notes || []), rows: S.case_notes || [] },
       { name: 'Files', cols: j(ev), rows: ev },
       { name: 'Unbans', cols: j(S.unbans), rows: S.unbans },
       { name: 'Staff', cols: j(S.staff), rows: S.staff },

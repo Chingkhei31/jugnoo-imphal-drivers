@@ -542,3 +542,17 @@ a.dname:hover{text-decoration:underline}
 }
 .back-btn{flex:none}
 @media (max-width:640px){.back-btn{padding:0 10px}.back-btn span{display:none}.top{gap:8px}}
+
+/* ---------- 30 Dec 2026: reckless and irregular drivers ---------- */
+.rc-bars .bar-row{grid-template-columns:minmax(0,230px) minmax(0,1fr) 62px}
+.rc-orig{white-space:pre-wrap;overflow-wrap:anywhere}
+.rc-counts{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}.rc-counts>div{border:1px solid var(--line);border-radius:10px;background:#fff;padding:8px 12px;font-size:13.5px;color:var(--muted)}
+.rc-counts b{color:var(--ink);font-size:16px;margin-right:2px}.rc-counts small{display:block;font-size:12.5px}
+.rc-linked{margin-bottom:10px}.rc-linked .card-h{align-items:flex-start}
+.rc-ref{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;margin-bottom:8px;color:var(--ink);text-decoration:none}.rc-ref:hover{border-color:#cfd4db}.rc-ref small{display:block;font-size:13px}
+.rc-tl li.click{cursor:pointer}.rc-tl li.click:hover{background:#fafbfc}
+.rc-ticks{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:0 12px}
+.rc-tick{display:flex;gap:12px;align-items:flex-start;padding:11px 0;border-bottom:1px solid var(--line2);cursor:pointer;font-weight:400}.rc-tick:last-child{border-bottom:0}
+.rc-tick input{width:20px;height:20px;flex:none;margin-top:1px}.rc-tick small{display:block;font-size:13px;color:var(--muted)}.rc-tick small.clamp{display:-webkit-box;-webkit-line-clamp:2}.rc-tick.off{opacity:.55;cursor:default}
+.rc-list{margin:0 0 14px;padding-left:20px;line-height:1.7}
+@media (max-width:640px){.rc-bars .bar-row{grid-template-columns:minmax(0,1fr) 70px 56px}.rc-counts>div{flex:1 1 130px}.sec-title{flex-wrap:wrap}}

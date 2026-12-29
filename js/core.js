@@ -87,7 +87,11 @@ const ACTION_LABEL = {
   'incident.call': 'Call recorded', 'incident.push': 'Push notification recorded', 'incident.call_push': 'Call and push notification recorded', 'incident.action': 'Incident action recorded',
   'feedback.created': 'Feedback call added', 'feedback.updated': 'Feedback call edited', 'driver.duplicate_warning': 'Duplicate driver warning',
   'complaint.created': 'Complaint registered', 'complaint.updated': 'Complaint edited', 'complaint.status_changed': 'Complaint status changed', 'complaint.reopened': 'Complaint reopened', 'complaint.followup': 'Complaint follow-up added',
-  'complaint.evidence': 'Complaint evidence added', 'complaint.evidence_removed': 'Complaint evidence removed', 'complaint.removed': 'Complaint removed', 'complaint.restored': 'Complaint brought back'
+  'complaint.evidence': 'Complaint evidence added', 'complaint.evidence_removed': 'Complaint evidence removed', 'complaint.removed': 'Complaint removed', 'complaint.restored': 'Complaint brought back', 'complaint.linked': 'Complaint linked to a driver case', 'complaint.unlinked': 'Complaint link removed',
+  'case.created': 'Driver case created', 'case.updated': 'Driver case edited', 'case.status_changed': 'Driver case status changed', 'case.verified': 'Violation verified', 'case.dismissed': 'Driver case dismissed', 'case.remark': 'Driver case remark added',
+  'case.linked_customer': 'Customer complaint linked to a case', 'case.linked_driver': 'Driver complaint linked to a case', 'case.linked_ride': 'Ride record linked to a case', 'case.linked_ban': 'Ban linked to a case', 'case.unlinked': 'Link removed from a case',
+  'case.evidence': 'Case evidence added', 'case.evidence_removed': 'Case evidence removed', 'case.removed': 'Driver case removed', 'case.restored': 'Driver case brought back', 'warning.issued': 'Warning recorded', 'warning.removed': 'Warning withdrawn',
+  'casenote.imported': 'Old driver remarks imported', 'casenote.reviewed': 'Old driver remark reviewed', 'casenote.import_undone': 'Import of old remarks taken back'
 };
 
 // ---------------------------------------------------------------- helpers
@@ -309,7 +313,7 @@ function applySync(s) {
   S.syncSeq = (S.syncSeq || 0) + 1;
   if (S.dashLog) S.dashLog.at = 0; // a save adds a line to the activity
   saveCacheSoon();
-  if (s.reload) { loadCore().then(() => { if (S.page && !modalStack.length) render(); }).catch((e) => toast(errMsg(e), 'err')); return; }
+  if (s.reload) { Promise.all([loadCore(), S.incidents ? loadCare(true) : null]).then(() => { if (S.page && !modalStack.length) render(); }).catch((e) => toast(errMsg(e), 'err')); return; }
   const removed = s.removed || {}, t = s.t || 0;
   // answers can arrive out of order (uploads run side by side): never put an older record over a newer one
   const newer = (key, id) => {
@@ -333,6 +337,7 @@ function applySync(s) {
   merge('joining', s.joining, (a, b) => b.serial_no - a.serial_no);
   if (S.incidents) merge('incidents', s.incidents, (a, b) => b.inc_no - a.inc_no);
   if (S.feedback) merge('feedback', s.feedback, (a, b) => b.fb_no - a.fb_no);
+  ['cases', 'case_links', 'case_remarks', 'case_warnings', 'case_notes'].forEach((k) => { if (S[k]) merge(k, s[k], (a, b) => (b.case_no || b.warn_no || b.note_no || 0) - (a.case_no || a.warn_no || a.note_no || 0) || tsOf(b.created_at) - tsOf(a.created_at)); });
   if (S.complaints) merge('complaints', s.complaints, (a, b) => tsOf(b.created_at) - tsOf(a.created_at) || b.cmp_no - a.cmp_no);
   if (s.staff && newer('staff', '*')) S.staff = s.staff;
   if (s.settings && newer('settings', '*')) S.settings = s.settings;

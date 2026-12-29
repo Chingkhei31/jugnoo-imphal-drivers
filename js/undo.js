@@ -35,7 +35,8 @@ const UNDO_TITLE = { saveDriver: 'Driver saved', patchDriver: 'Driver changed', 
   createBan: 'Ban recorded', verifyBan: 'Ban checked', cancelBan: 'Ban cancelled', requestUnban: 'Unban', decideUnban: 'Unban decided', saveStaff: 'Staff changed', updateSetting: 'Setting changed',
   saveVehicleModel: 'Vehicle list changed', uploadFile: 'File added', uploadChunk: 'File added', uploadFinish: 'File added', setMainPhoto: 'Main photo changed', removeFile: 'File removed',
   saveIncident: 'Ride incident saved', addIncidentAction: 'Incident action saved', saveFeedback: 'Feedback call saved',
-  saveComplaint: 'Complaint saved', addComplaintFollowup: 'Complaint follow-up saved', removeComplaint: 'Complaint removed or brought back' };
+  saveComplaint: 'Complaint saved', addComplaintFollowup: 'Complaint follow-up saved', removeComplaint: 'Complaint removed or brought back',
+  saveCase: 'Driver case saved', addCaseRemark: 'Case remark saved', linkCase: 'Record linked to a case', unlinkCase: 'Link removed', saveWarning: 'Warning saved', removeWarning: 'Warning withdrawn', removeCase: 'Driver case removed or brought back', reviewCaseNote: 'Old remark reviewed' };
 function undoGroups(list) {
   const out = [], by = new Map();
   list.forEach((e) => {

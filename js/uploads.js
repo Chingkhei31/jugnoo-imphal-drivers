@@ -248,8 +248,8 @@ async function runFileUpload(job) {
     } else if (/^image\//i.test(f.type || '')) job.preview = await makeThumb(f);
     job.prepared = true;
   }
-  // complaint evidence: a fingerprint of the file, so the same file is never stored twice for one complaint
-  if (job.target.kind === 'complaint_evidence' && !job.extra && f.size <= 50 * 1024 * 1024 && window.crypto && crypto.subtle) {
+  // evidence of complaints and driver cases: a fingerprint of the file, so the same file is never stored twice
+  if ((job.target.kind === 'complaint_evidence' || job.target.kind === 'case_evidence') && !job.extra && f.size <= 50 * 1024 * 1024 && window.crypto && crypto.subtle) {
     try { job.extra = { content_hash: Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await f.arrayBuffer())), (b) => b.toString(16).padStart(2, '0')).join('') }; } catch (_) { /* only for duplicates */ }
   }
   const meta = Object.assign({}, job.target, { doc_type: job.docType, file_name: f.name, mime_type: f.type || '', note: job.note_text || null }, job.extra || {});

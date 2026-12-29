@@ -10,7 +10,9 @@ const CMP_CAT = {
   driver: { customer_behaviour: 'Customer behaviour', not_paid: 'Customer did not pay / paid less', no_show: 'Customer cancelled or did not come', wrong_location: 'Wrong pickup or drop location', fake_booking: 'Fake booking',
     vehicle_damage: 'Damage to the vehicle', payout_incentive: 'Payout or incentive', app_account: 'App or account issue', safety: 'Safety problem', other: 'Other' }
 };
-const CMP_STATUS = { pending: ['Pending', 'amber'], investigating: ['Investigating', 'blue'], resolved: ['Resolved', 'green'], rejected: ['Rejected', 'grey'] };
+// the words shown to staff; the stored values are older (pending, investigating, rejected). Only an Admin sets Verified.
+const CMP_STATUS = { pending: ['New', 'amber'], investigating: ['Under Review', 'blue'], verified: ['Verified', 'red'], resolved: ['Resolved', 'green'], rejected: ['Dismissed', 'grey'] };
+const cmpStatusOpts = () => opts(CMP_STATUS).filter(([k]) => (k !== 'rejected' || isManager()) && (k !== 'verified' || isAdmin()));
 const CMP_METHOD = { call: 'Call', whatsapp: 'WhatsApp', push: 'Push Notification', note: 'Internal note' };
 const CMP_METHOD_CLS = { call: 'green', whatsapp: 'green', push: 'blue', note: 'outline' };
 const CMP_EV_TYPES = ['Screenshot', 'Photo', 'Chat screenshot', 'Payment proof', 'Call recording', 'Video', 'Other document'];
@@ -30,7 +32,7 @@ function cmpDrv(c) {
 const cmpDrvKey = (c) => (c.driver_id ? 'd' + c.driver_id : c.driver_uid ? 'u' + c.driver_uid.toLowerCase() : mobileKey(c.driver_mobile).length === 10 ? 'm' + mobileKey(c.driver_mobile) : '');
 const cmpCusKey = (c) => { const k = mobileKey(c.customer_mobile); return k.length === 10 ? k : ''; };
 const cmpOpenN = (kind) => cmpAll().filter((c) => c.kind === kind && !cmpDone(c)).length;
-// who has two or more complaints against them (rejected ones do not count)
+// who has two or more complaints against them (dismissed ones do not count)
 function cmpRepeated(list) {
   const drivers = new Map(), customers = new Map(), add = (m, k, c) => { if (!k) return; if (!m.has(k)) m.set(k, []); m.get(k).push(c); };
   list.forEach((c) => { if (c.status !== 'rejected') { if (c.kind === 'customer') add(drivers, cmpDrvKey(c), c); else add(customers, cmpCusKey(c), c); } });
@@ -119,7 +121,7 @@ const CMP_EXPORT = [
   ['Complaint ID', cmpNo], ['Type', (c) => CMP_KIND[c.kind]], ['Complaint Date', (c) => c.complaint_date], ['Status', (c) => lab(CMP_STATUS, c.status)], ['Priority', (c) => lab(PRIORITY, c.priority)], ['Category', cmpCat], ['Description', (c) => c.description], ['Ride ID', (c) => c.ride_id],
   ['Customer Name', (c) => c.customer_name], ['Customer Phone', (c) => c.customer_mobile], ['Driver Name', (c) => cmpDrv(c).name], ['Driver ID', (c) => cmpDrv(c).uid], ['Driver Phone', (c) => cmpDrv(c).mobile], ['Vehicle Category', (c) => CAT[cmpDrv(c).cat]],
   ['Assigned To', (c) => c.assigned_to_name], ['Action Taken', (c) => c.action_taken], ['Internal Remarks', (c) => c.internal_remarks], ['Resolution Details', (c) => c.resolution], ['Follow-ups', (c) => c.followup_count], ['Last Contact Method', (c) => CMP_METHOD[c.last_method]],
-  ['Registered By', (c) => c.created_by_name], ['Registered At', (c) => fmtDateTime(c.created_at)], ['Last Updated By', (c) => c.updated_by_name], ['Last Updated At', (c) => fmtDateTime(c.updated_at)], ['Finished By', (c) => c.closed_by_name], ['Finished At', (c) => fmtDateTime(c.closed_at)]
+  ['Registered By', (c) => c.created_by_name], ['Registered At', (c) => fmtDateTime(c.created_at)], ['Last Updated By', (c) => c.updated_by_name], ['Last Updated At', (c) => fmtDateTime(c.updated_at)], ['Verified', (c) => (c.verified_at ? 'Yes' : 'No')], ['Verified By', (c) => c.verified_by_name], ['Driver Cases', (c) => rcOfTarget('complaint', c.id).map(rcNo).join(', ')], ['Finished By', (c) => c.closed_by_name], ['Finished At', (c) => fmtDateTime(c.closed_at)]
 ];
 async function complaintWorkbook(name, rows, before = []) {
   const r = await api('complaintReport', { ids: rows.map((c) => c.id) }), by = new Map(rows.map((c) => [c.id, c])), fu = unpackRows(r.followups);
@@ -141,8 +143,8 @@ function cmpTiles(f) {
   const L = !!S.complaints, C = cmpIn(f), n = (fn) => (L ? C.filter(fn).length : null), q = datePart(f) + (f.cat ? '&cat=' + f.cat : '') + (f.staff ? '&asg=' + f.staff : ''), rep = cmpRepeated(C);
   return dashGroup(['Complaints', [
     ['Total complaints', n(() => true), '#/complaints?tab=all' + q, 'var(--ink)'], ['Customer complaints', n((c) => c.kind === 'customer'), '#/customer-complaints?tab=all' + q, 'var(--purple)'], ['Driver complaints', n((c) => c.kind === 'driver'), '#/driver-complaints?tab=all' + q, 'var(--blue)'],
-    ['Pending complaints', n((c) => c.status === 'pending'), '#/complaints?tab=pending' + q, 'var(--amber)', true], ['Investigating', n((c) => c.status === 'investigating'), '#/complaints?tab=investigating' + q, 'var(--blue)'],
-    ['Resolved complaints', n((c) => c.status === 'resolved'), '#/complaints?tab=resolved' + q, 'var(--green)'], ['Rejected complaints', n((c) => c.status === 'rejected'), '#/complaints?tab=rejected' + q, 'var(--grey)'],
+    ['New complaints', n((c) => c.status === 'pending'), '#/complaints?tab=pending' + q, 'var(--amber)', true], ['Under review', n((c) => c.status === 'investigating'), '#/complaints?tab=investigating' + q, 'var(--blue)'],
+    ['Resolved complaints', n((c) => c.status === 'resolved'), '#/complaints?tab=resolved' + q, 'var(--green)'], ['Verified complaints', n((c) => c.status === 'verified'), '#/complaints?tab=verified' + q, 'var(--red)'], ['Dismissed complaints', n((c) => c.status === 'rejected'), '#/complaints?tab=rejected' + q, 'var(--grey)'],
     ['Drivers with repeated complaints', L ? rep.drivers.length : null, '#/complaint-reports?x=1' + q, 'var(--red)', true], ['Customers with repeated complaints', L ? rep.customers.length : null, '#/complaint-reports?x=1' + q, 'var(--red)', true]]]);
 }
 function cmpBars(C, kind, f, empty = 'No complaints in these dates.') {
@@ -182,14 +184,14 @@ function pageComplaintReports() {
     <div class="card"><div class="card-h"><h2>Driver complaints by category</h2></div><div class="card-b">${cmpBars(C, 'driver', f)}</div></div></div>
   <div class="sec-title"><h2>Repeated complaints against drivers (${rep.drivers.length})</h2></div>${cmpRepTable(cmpRepRows(rep.drivers, 'driver'), 'cmp-rd', 'Driver')}
   <div class="sec-title"><h2>Repeated complaints against customers (${rep.customers.length})</h2></div>${cmpRepTable(cmpRepRows(rep.customers, 'customer'), 'cmp-rc', 'Customer')}
-  <p class="small muted" style="margin:10px 0 0">Two or more complaints about the same person. Rejected complaints are not counted here.</p>
+  <p class="small muted" style="margin:10px 0 0">Two or more complaints about the same person. Dismissed complaints are not counted here.</p>
   <div class="sec-title"><h2>By assigned staff member</h2></div>${tableHTML('cmp-staff', [
     { label: 'Staff', cls: 'name', get: (r) => `<b>${esc(r.name)}</b>`, sort: (r) => norm(r.name) }, ...['total', ...Object.keys(CMP_STATUS)].map((k) => ({ label: k === 'total' ? 'Total' : CMP_STATUS[k][0], get: (r) => `<span class="mono">${num(r[k])}</span>`, sort: (r) => r[k] }))
   ], cmpStaffRows(C), { cards: true, pageSize: 25, empty: 'No complaints in these dates.' })}`;
 }
 function cmpStaffRows(C) {
   const m = new Map();
-  C.forEach((c) => { const k = c.assigned_to || ''; if (!m.has(k)) m.set(k, { name: c.assigned_to_name || 'Not assigned', total: 0, pending: 0, investigating: 0, resolved: 0, rejected: 0 }); const r = m.get(k); r.total++; r[c.status]++; });
+  C.forEach((c) => { const k = c.assigned_to || ''; if (!m.has(k)) m.set(k, { name: c.assigned_to_name || 'Not assigned', total: 0, pending: 0, investigating: 0, verified: 0, resolved: 0, rejected: 0 }); const r = m.get(k); r.total++; r[c.status]++; });
   return [...m.values()].sort((a, b) => b.total - a.total);
 }
 ACT['export-cmp-report'] = (el) => withBusy(el, 'Preparing…', async () => {
@@ -218,11 +220,12 @@ function pageComplaint(id) {
   const drv = `<div class="card"><div class="card-h"><h2>Driver</h2><span class="actions">${telBtn(d.mobile)}</span></div><div class="card-b">${kvHTML([['Name', d.d ? `<a href="#/driver/${d.d.id}">${esc(d.name)}</a>` : esc(d.name)], ['Driver ID', esc(d.uid)], ['Phone', esc(d.mobile)], ['Vehicle category', esc(CAT[d.cat])], ['Previous complaints', cmpDrvKey(c) ? about(pd) : '']])}${d.d ? driverBanBadge(d.d) : d.name || d.uid ? '<p class="small muted" style="margin:10px 0 0">Typed by hand: not linked to the Driver Database.</p>' : ''}</div></div>`;
   return `<p class="small" style="margin:0 0 8px"><a href="#/${c.kind}-complaints">← ${CMP_KIND[c.kind]}s</a></p>
   ${c.removed_at ? `<div class="banner amber" style="margin-top:0"><span><b>This complaint was removed</b> by ${esc(c.removed_by_name || '')} on ${esc(fmtDateTime(c.removed_at))}. Reason: ${esc(c.remove_reason)}</span>${isAdmin() ? `<button class="btn sm" data-act="cmp-restore" data-id="${id}">Bring it back</button>` : ''}</div>` : ''}
-  <div class="ph"><div><h1><span class="mono">${cmpNo(c)}</span> · ${esc(cmpCat(c))}</h1><p>${CMP_KIND[c.kind]} · ${esc(fmtDate(c.complaint_date))}</p><div class="badges" style="margin-top:8px">${mpill(CMP_STATUS, c.status)} ${pill(lab(PRIORITY, c.priority) + ' priority', (PRIORITY[c.priority] || [])[1])}</div></div>
-    <div class="actions">${c.removed_at ? '' : `<button class="btn primary" data-act="cmp-follow" data-id="${id}">${ICON.plus} Add follow-up</button>`}${can ? `${c.status === 'pending' ? `<button class="btn" data-act="cmp-start" data-id="${id}">Start investigating</button>` : ''}<button class="btn" data-act="cmp-status" data-id="${id}">${done ? 'Reopen or change' : 'Update status'}</button><button class="btn" data-act="cmp-edit" data-id="${id}">${ICON.edit} Edit</button>` : ''}</div></div>
+  <div class="ph"><div><h1><span class="mono">${cmpNo(c)}</span> · ${esc(cmpCat(c))}</h1><p>${CMP_KIND[c.kind]} · ${esc(fmtDate(c.complaint_date))}</p><div class="badges" style="margin-top:8px">${mpill(CMP_STATUS, c.status)} ${c.verified_at && c.status !== 'verified' ? pill('Was verified', 'outline') : ''} ${pill(lab(PRIORITY, c.priority) + ' priority', (PRIORITY[c.priority] || [])[1])}</div></div>
+    <div class="actions">${c.removed_at ? '' : `<button class="btn primary" data-act="cmp-follow" data-id="${id}">${ICON.plus} Add follow-up</button>`}${can ? `${c.status === 'pending' ? `<button class="btn" data-act="cmp-start" data-id="${id}">Start review</button>` : ''}<button class="btn" data-act="cmp-status" data-id="${id}">${done ? 'Reopen or change' : 'Update status'}</button><button class="btn" data-act="cmp-edit" data-id="${id}">${ICON.edit} Edit</button>` : ''}</div></div>
   <div class="card"><div class="card-h"><h2>Complaint</h2></div><div class="card-b"><div class="act-text" style="margin:0 0 14px;font-size:15px">${esc(c.description)}</div>${kvHTML([['Ride ID', esc(c.ride_id)], ['Assigned to', esc(c.assigned_to_name)], ['Registered by', `${esc(c.created_by_name)} · ${esc(fmtDateTime(c.created_at))}`], ['Last updated by', `${esc(c.updated_by_name)} · ${esc(fmtDateTime(c.updated_at))}`]])}</div></div>
   <div class="grid g2" style="margin-top:14px">${c.kind === 'driver' ? drv + cus : cus + drv}</div>
-  <div class="card" style="margin-top:14px"><div class="card-h"><h2>Action and resolution</h2></div><div class="card-b">${kvHTML([['Latest action taken', esc(c.action_taken)], ['Internal remarks', esc(c.internal_remarks)], ['Resolution details', esc(c.resolution)], ...(c.closed_at ? [[lab(CMP_STATUS, c.status) + ' by', `${esc(c.closed_by_name)} · ${esc(fmtDateTime(c.closed_at))}`]] : [])])}</div></div>
+  <div class="card" style="margin-top:14px"><div class="card-h"><h2>Action and resolution</h2></div><div class="card-b">${kvHTML([['Latest action taken', esc(c.action_taken)], ['Internal remarks', esc(c.internal_remarks)], ['Resolution details', esc(c.resolution)], ...(c.closed_at ? [[lab(CMP_STATUS, c.status) + ' by', `${esc(c.closed_by_name)} · ${esc(fmtDateTime(c.closed_at))}`]] : []), ...(c.verified_at ? [['Verified by', `${esc(c.verified_by_name)} · ${esc(fmtDateTime(c.verified_at))}`]] : [])])}</div></div>
+  ${rcInRecord('complaint', c)}
   <div class="sec-title"><h2>Contact history</h2>${c.removed_at ? '' : `<button class="btn sm" data-act="cmp-follow" data-id="${id}">${ICON.plus} Add follow-up</button>`}</div>
   <div class="card"><div class="card-b" id="cmp-follow">${cmpDetail.has(id) ? followList(cmpDetail.get(id).followups) : '<div class="muted small">Loading…</div>'}</div></div>
   <div class="sec-title"><h2>Evidence</h2>${c.removed_at ? '' : `<button class="btn sm" data-act="cmp-evidence" data-id="${id}">${ICON.plus} Add evidence</button>`}</div>
@@ -237,15 +240,19 @@ function followList(list) {
   return `<ul class="timeline inc-tl">${list.map((x) => `<li><span class="when">${esc(fmtDate(x.contact_date))}${x.contact_time ? '<br><b>' + fmtTime(x.contact_time) + '</b>' : ''}</span><div>${pill(CMP_METHOD[x.method], CMP_METHOD_CLS[x.method])} ${x.contact_with ? `<b>${WHO[x.contact_with]}</b> ` : ''}${x.outcome ? mpill(CALL_OUT, x.outcome) : ''} <span class="muted">· ${esc(x.done_by_name || '')}${x.created_by !== x.done_by ? ` (entered by ${esc(x.created_by_name || '')})` : ''}</span>
     ${x.message ? `<blockquote class="push">${esc(x.message)}</blockquote>` : ''}${x.reply ? `<div class="act-text"><b>Reply:</b> ${esc(x.reply)}</div>` : ''}${x.action_taken ? `<div class="act-text"><b>Action taken:</b> ${esc(x.action_taken)}</div>` : ''}${x.remarks ? `<div class="act-text"><b>Internal remarks:</b> ${esc(x.remarks)}</div>` : ''}<div class="small muted">Status after: ${esc(lab(CMP_STATUS, x.status_after))}</div></div></li>`).join('')}</ul>`;
 }
-async function afterComplaint() {
-  const id = S.route.id;
-  if (!$('#cmp-follow')) return;
+// the change history of a complaint or a driver case: loaded only when it is opened
+function historyBox(id) {
   const log = $('#cmp-log-card');
   log.addEventListener('toggle', async () => { // loaded only when it is opened
     const el = $('#cmp-log'); if (!log.open || el.dataset.on) return;
     el.dataset.on = '1'; el.innerHTML = '<div class="muted small">Loading…</div>';
     try { const h = await api('careHistory', { id }); if (el.isConnected) el.innerHTML = changeLog(h.history); } catch (e) { delete el.dataset.on; el.innerHTML = `<div class="err">${esc(errMsg(e))}</div>`; }
   });
+}
+async function afterComplaint() {
+  const id = S.route.id;
+  if (!$('#cmp-follow')) return;
+  historyBox(id);
   drawCmpEvidence(id, cmpDetail.get(id));
   let x;
   try { x = await api('complaintDetail', { id }); } catch (e) { const b = $('#cmp-follow'); if (b && S.route.id === id) b.innerHTML = `<div class="err">${esc(errMsg(e))}</div>`; return; }
@@ -306,14 +313,16 @@ function bindEvidence(root) {
   list.addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { files.splice(+b.dataset.rm, 1); draw(); } });
   return files;
 }
-function sendCmpEvidence(id, no, files) {
-  const g = queueUploads(files.map((f) => ({ file: f.file, target: { kind: 'complaint_evidence', complaint_id: id }, docType: f.type, label: 'Evidence · ' + no })), {
+const sendCmpEvidence = (id, no, files) => sendEvidence({ kind: 'complaint_evidence', complaint_id: id }, no, files, 'complaint', id);
+// also used for driver cases (reckless.js)
+function sendEvidence(target, no, files, page, id) {
+  const g = queueUploads(files.map((f) => ({ file: f.file, target, docType: f.type, label: 'Evidence · ' + no })), {
     onSettled: (okN, failN) => {
       const dup = g.jobs.filter((j) => j.dup && !j.told).length; g.jobs.forEach((j) => { if (j.dup) j.told = true; });
       if (okN - dup > 0) toast(`${plural(okN - dup, 'evidence file')} saved for ${no}.`, 'ok', { files: true });
       if (dup) toast(`${plural(dup, 'file')} already saved for ${no}, not stored again.`);
       if (failN) toast(`${plural(failN, 'evidence file')} for ${no} not uploaded. Open Uploads at the bottom of the screen and press Retry.`, 'err');
-      if (okN && S.page === 'complaint' && S.route.id === id && !modalStack.length) render();
+      if (okN && S.page === page && S.route.id === id && !modalStack.length) render();
     }
   });
 }
@@ -422,7 +431,7 @@ function complaintForm(kind, c, preset = {}) {
 // ---------------------------------------------------------------- follow-up, status, removing
 ACT['cmp-follow'] = (el) => {
   const c = cmpById(el.dataset.id); if (!c) return;
-  const newId = uid(), done = cmpDone(c), free = !done || isManager(), st = opts(CMP_STATUS).filter(([k]) => k !== c.status && (k !== 'rejected' || isManager()));
+  const newId = uid(), done = cmpDone(c), free = !done || isManager(), st = cmpStatusOpts().filter(([k]) => k !== c.status);
   const m = openModal({ title: 'Add follow-up – ' + cmpNo(c), wide: true, body: `<form class="form" novalidate>
     ${field('Contact method', selectHTML('method', opts(CMP_METHOD), 'call', { req: true }), { req: true })}
     <div data-c>${field('Contacted', selectHTML('contact_with', opts(WHO), c.kind, { req: true }), { req: true })}</div>
@@ -453,18 +462,18 @@ ACT['cmp-follow'] = (el) => {
   });
 };
 ACT['cmp-start'] = (el) => withBusy(el, 'Saving…', async () => {
-  try { if (!(await saveEdit('saveComplaint', { id: el.dataset.id, row: { status: 'investigating' } }, cmpById(el.dataset.id) || {}))) return; toast('Status changed to Investigating.', 'ok'); } catch (e) { toast(errMsg(e), 'err'); }
+  try { if (!(await saveEdit('saveComplaint', { id: el.dataset.id, row: { status: 'investigating' } }, cmpById(el.dataset.id) || {}))) return; toast('Status changed to Under Review.', 'ok'); } catch (e) { toast(errMsg(e), 'err'); }
 }).then(() => render());
 ACT['cmp-status'] = (el) => {
   const c = cmpById(el.dataset.id); if (!c) return;
   const done = cmpDone(c);
   const m = openModal({ title: 'Update ' + cmpNo(c), wide: true, body: `<form class="form" novalidate>
-    ${field('Status', selectHTML('status', opts(CMP_STATUS).filter(([k]) => k !== 'rejected' || isManager()), c.status, { req: true }), { req: true, hint: isManager() ? '' : 'An Admin or Manager rejects or reopens complaints.' })}
+    ${field('Status', selectHTML('status', (cmpStatusOpts().some(([k]) => k === c.status) ? cmpStatusOpts() : cmpStatusOpts().concat([[c.status, lab(CMP_STATUS, c.status)]])), c.status, { req: true }), { req: true, hint: isAdmin() ? 'Verified: you checked it and it is true. It does not make a driver case by itself.' : 'Only an Admin can verify. An Admin or Manager dismisses or reopens complaints.' })}
     ${field('Assigned to', selectHTML('assigned_to', staffOptions(c.assigned_to), c.assigned_to, { req: true }), { req: true })}
     <div class="full hidden" data-re>${field('Why is it reopened?', '<input name="note" maxlength="300">', { req: true })}</div>
     ${field('Action taken', `<textarea name="action_taken" maxlength="4000">${val(c.action_taken)}</textarea>`, { full: true })}
     ${field('Internal remarks', `<textarea name="internal_remarks" maxlength="4000">${val(c.internal_remarks)}</textarea>`, { full: true })}
-    ${field('Resolution details', `<textarea name="resolution" maxlength="4000">${val(c.resolution)}</textarea>`, { full: true, hint: 'Needed for Resolved and Rejected.' })}
+    ${field('Resolution details', `<textarea name="resolution" maxlength="4000">${val(c.resolution)}</textarea>`, { full: true, hint: 'Needed for Resolved and Dismissed.' })}
   </form>`, footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>Save</button>' });
   const form = m.el.querySelector('form');
   const upd = () => { const fin = cmpDone({ status: form.status.value }), re = done && !fin; form.querySelector('[data-re]').classList.toggle('hidden', !re); form.note.required = re; form.resolution.required = fin; };
@@ -472,14 +481,14 @@ ACT['cmp-status'] = (el) => {
   bindForm(m, async (fd) => {
     const row = changedOnly(formRow(fd, ['status', 'assigned_to', 'action_taken', 'internal_remarks', 'resolution']), c);
     if (!Object.keys(row).length) return true;
-    if (row.status === 'rejected' && !(await confirmBox(`Reject <b>${cmpNo(c)}</b>? It stays in the records as Rejected.`, { ok: 'Reject complaint', danger: true }))) return false;
+    if (row.status === 'rejected' && !(await confirmBox(`Dismiss <b>${cmpNo(c)}</b>? It stays in the records as Dismissed.`, { ok: 'Dismiss complaint', danger: true }))) return false;
     if (!(await saveEdit('saveComplaint', { id: c.id, note: (fd.note || '').trim() || null, row }, c))) return false;
     toast('Changes saved.', 'ok'); render();
   });
 };
 ACT['cmp-remove'] = (el) => {
   const c = cmpById(el.dataset.id); if (!c) return;
-  const m = openModal({ title: 'Remove ' + cmpNo(c) + '?', body: `<form class="form" novalidate><div class="full note">Nothing is deleted. The complaint moves to the <b>Removed</b> tab with its contact history and evidence, and you can bring it back. Only Admins and Managers see that tab. If the complaint is not true, use the status <b>Rejected</b> instead.</div>
+  const m = openModal({ title: 'Remove ' + cmpNo(c) + '?', body: `<form class="form" novalidate><div class="full note">Nothing is deleted. The complaint moves to the <b>Removed</b> tab with its contact history and evidence, and you can bring it back. Only Admins and Managers see that tab. If the complaint is not true, use the status <b>Dismissed</b> instead.</div>
     ${field('Why is it removed?', '<textarea name="reason" required maxlength="500" placeholder="e.g. Registered twice by mistake"></textarea>', { full: true, req: true })}</form>`, footer: '<button class="btn" data-close>Cancel</button><button class="btn danger" data-submit>Remove complaint</button>' });
   bindForm(m, async (fd) => { await api('removeComplaint', { id: c.id, reason: fd.reason }); toast(`${cmpNo(c)} moved to Removed.`, 'ok'); location.hash = `#/${c.kind}-complaints`; });
 };

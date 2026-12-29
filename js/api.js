@@ -8,7 +8,7 @@
 
 const SESSION_KEY = 'jdms_session_v1';
 const READ_ACTIONS = new Set(['ping', 'whoami', 'bootstrap', 'activity', 'driverExtras', 'joiningFiles', 'joiningExtras', 'banFiles', 'banEvidence',
-  'allFiles', 'importBatches', 'importRows', 'fileData', 'fileChunk', 'thumbs', 'photoThumbs', 'driverPhotos', 'photosWithoutVersions', 'faceIndex', 'vehicleIndex', 'careData', 'careHistory', 'undoList', 'complaintDetail', 'complaintReport']);
+  'allFiles', 'importBatches', 'importRows', 'fileData', 'fileChunk', 'thumbs', 'photoThumbs', 'driverPhotos', 'photosWithoutVersions', 'faceIndex', 'vehicleIndex', 'careData', 'careHistory', 'undoList', 'complaintDetail', 'complaintReport', 'caseDetail']);
 
 const Session = {
   token: null,
@@ -65,7 +65,7 @@ async function api(action, args = {}) {
   try { return await apiCall(action, args); } finally { apiInFlight--; }
 }
 // how long to wait for an answer before saying so (a bad connection must never leave a form saying "Saving…" for ever)
-const SLOW_ACTIONS = new Set(['importSpreadsheet', 'moveJoined', 'undo', 'uploadFile', 'uploadChunk', 'uploadFinish', 'fileData', 'fileChunk']);
+const SLOW_ACTIONS = new Set(['importSpreadsheet', 'moveJoined', 'importCaseNotes', 'undoCaseImport', 'undo', 'uploadFile', 'uploadChunk', 'uploadFinish', 'fileData', 'fileChunk']);
 const waitFor = (action) => (SLOW_ACTIONS.has(action) ? 330000 : READ_ACTIONS.has(action) ? 60000 : 100000);
 const noAnswer = (args) => (args && (args.new_id || args.base || args.client_key || args.upload_id)
   ? 'No answer from the server, so it is not certain that this was saved. Check the internet connection and try again: it will not be saved twice.'
