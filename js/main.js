@@ -53,6 +53,7 @@ function shell(inner) {
       <div class="side-foot"><b>${esc(S.me.full_name)}</b><span>${esc(ROLE[S.me.role])}</span> · <a href="#" data-act="password" style="color:#c9ced8">Password</a> · <a href="#" data-act="logout" style="color:#c9ced8">Sign out</a><div data-install-slot="side">${installLink('side')}</div></div></aside>
     <div class="main">
       <header class="top"><button class="btn menu-btn" data-act="menu" aria-label="Menu">${ICON.menu}</button>
+        ${navAt > 0 || S.page !== 'dashboard' ? `<button type="button" class="btn back-btn" data-act="go-back" title="Go back to the page before" aria-label="Back">${ICON.back}<span>Back</span></button>` : ''}
         <div class="search" role="search">${ICON.search}<input id="gsearch" type="search" placeholder="Search any driver: name, Driver ID, mobile or vehicle number" autocomplete="off" aria-label="Search drivers"><div class="search-drop hidden" id="gdrop"></div></div>
         <div class="top-right"><button type="button" class="btn sm undo-btn" data-act="undo-list" title="See recent changes and undo a mistake">${ICON.undo}<span>Undo</span></button>${S.refreshing ? '<span class="upd-pill" id="upd-pill">Updating…</span>' : ''}<span class="small muted who-name">${esc(S.me.full_name)} · ${esc(ROLE[S.me.role])}</span></div></header>
       ${dueStrip()}<main class="content" id="page">${inner}</main>
@@ -104,7 +105,24 @@ function render() {
   if (PAGES[page].after) PAGES[page].after();
   careAfterRender();
 }
-window.addEventListener('hashchange', () => { $('#side')?.classList.remove('open'); render(); });
+// Back button: every page opened in this website gets a number in the browser history, so Back
+// goes to the page before and never leaves the website. Opened from a link: Back goes one level up.
+let navAt = (history.state && history.state.navAt) || 0;
+if (!history.state || history.state.navAt == null) history.replaceState({ navAt }, '');
+function countNav() {
+  if (history.state && history.state.navAt != null) navAt = history.state.navAt;
+  else history.replaceState({ navAt: ++navAt }, '');
+}
+function parentPage() {
+  const r = S.route, c = r.name === 'complaint' ? cmpById(r.id) : null;
+  if (r.name === 'driver') return '#/drivers';
+  if (r.name === 'incident') return '#/incidents';
+  if (r.name === 'complaint') return c ? `#/${c.kind}-complaints` : '#/complaints';
+  if (r.name === 'customer') return '#/customer-complaints';
+  return '#/dashboard';
+}
+ACT['go-back'] = () => { if (navAt > 0) history.back(); else { navAt = -1; location.replace(parentPage()); } };
+window.addEventListener('hashchange', () => { countNav(); $('#side')?.classList.remove('open'); render(); });
 
 // ---------------------------------------------------------------- events
 document.addEventListener('click', (e) => {
@@ -258,7 +276,7 @@ async function refreshInBackground() {
 // ---------------------------------------------------------------- automatic updates
 // The version of this copy of the app. When a new version is published, change it here,
 // in version.json and in every ?v= in index.html, all to the same value.
-const APP_VERSION = '2026-12-29.3';
+const APP_VERSION = '2026-12-29.4';
 const UPDATE_KEY = 'jdms_update_try';
 let updateTimer = null;
 let updateNoted = false;
