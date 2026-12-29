@@ -1,0 +1,230 @@
+diff --git a/index.html b/index.html
+index c765af5..9b56e94 100644
+--- a/index.html
++++ b/index.html
+@@ -18,3 +18,3 @@
+ <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+-<link rel="stylesheet" href="styles.css?v=2026-12-28.4">
++<link rel="stylesheet" href="styles.css?v=2026-12-29.1">
+ </head>
+@@ -25,13 +25,14 @@
+ 
+-<script src="config.js?v=2026-12-28.4"></script>
+-<script src="js/api.js?v=2026-12-28.4"></script>
+-<script src="js/core.js?v=2026-12-28.4"></script>
+-<script src="js/uploads.js?v=2026-12-28.4"></script>
+-<script src="js/forms.js?v=2026-12-28.4"></script>
+-<script src="js/docs.js?v=2026-12-28.4"></script>
+-<script src="js/pages.js?v=2026-12-28.4"></script>
+-<script src="js/pages2.js?v=2026-12-28.4"></script>
+-<script src="js/incidents.js?v=2026-12-28.4"></script>
+-<script src="js/undo.js?v=2026-12-28.4"></script>
+-<script src="js/main.js?v=2026-12-28.4"></script>
++<script src="config.js?v=2026-12-29.1"></script>
++<script src="js/api.js?v=2026-12-29.1"></script>
++<script src="js/core.js?v=2026-12-29.1"></script>
++<script src="js/uploads.js?v=2026-12-29.1"></script>
++<script src="js/forms.js?v=2026-12-29.1"></script>
++<script src="js/docs.js?v=2026-12-29.1"></script>
++<script src="js/pages.js?v=2026-12-29.1"></script>
++<script src="js/pages2.js?v=2026-12-29.1"></script>
++<script src="js/incidents.js?v=2026-12-29.1"></script>
++<script src="js/complaints.js?v=2026-12-29.1"></script>
++<script src="js/undo.js?v=2026-12-29.1"></script>
++<script src="js/main.js?v=2026-12-29.1"></script>
+ </body>
+diff --git a/js/api.js b/js/api.js
+index 7f0348d..e34ed4d 100644
+--- a/js/api.js
++++ b/js/api.js
+@@ -11,3 +11,3 @@ const SMALL_UPLOAD = 5 * 1024 * 1024; // larger files are sent in pieces
+ const READ_ACTIONS = new Set(['ping', 'whoami', 'bootstrap', 'activity', 'driverExtras', 'joiningFiles', 'joiningExtras', 'banFiles', 'banEvidence',
+-  'allFiles', 'importBatches', 'importRows', 'fileData', 'fileChunk', 'thumbs', 'photoThumbs', 'driverPhotos', 'photosWithoutVersions', 'faceIndex', 'vehicleIndex', 'careData', 'careHistory', 'undoList']);
++  'allFiles', 'importBatches', 'importRows', 'fileData', 'fileChunk', 'thumbs', 'photoThumbs', 'driverPhotos', 'photosWithoutVersions', 'faceIndex', 'vehicleIndex', 'careData', 'careHistory', 'undoList', 'complaintDetail', 'complaintReport']);
+ 
+diff --git a/js/core.js b/js/core.js
+index ce5e2b5..7570585 100644
+--- a/js/core.js
++++ b/js/core.js
+@@ -86,3 +86,5 @@ const ACTION_LABEL = {
+   'incident.call': 'Call recorded', 'incident.push': 'Push notification recorded', 'incident.call_push': 'Call and push notification recorded', 'incident.action': 'Incident action recorded',
+-  'feedback.created': 'Feedback call added', 'feedback.updated': 'Feedback call edited', 'driver.duplicate_warning': 'Duplicate driver warning'
++  'feedback.created': 'Feedback call added', 'feedback.updated': 'Feedback call edited', 'driver.duplicate_warning': 'Duplicate driver warning',
++  'complaint.created': 'Complaint registered', 'complaint.updated': 'Complaint edited', 'complaint.status_changed': 'Complaint status changed', 'complaint.reopened': 'Complaint reopened', 'complaint.followup': 'Complaint follow-up added',
++  'complaint.evidence': 'Complaint evidence added', 'complaint.evidence_removed': 'Complaint evidence removed', 'complaint.removed': 'Complaint removed', 'complaint.restored': 'Complaint brought back'
+ };
+@@ -322,2 +324,3 @@ function applySync(s) {
+   if (S.feedback) merge('feedback', s.feedback, (a, b) => b.fb_no - a.fb_no);
++  if (S.complaints) merge('complaints', s.complaints, (a, b) => tsOf(b.created_at) - tsOf(a.created_at) || b.cmp_no - a.cmp_no);
+   if (s.staff && newer('staff', '*')) S.staff = s.staff;
+@@ -543,2 +546,3 @@ async function exportWorkbook(fname, sheets) { // sheets: [{name, cols, rows}]
+     const ws = XLSX.utils.json_to_sheet(rowsToObjects(sh.cols, sh.rows), { header: sh.cols.map(([l]) => l) });
++    ws['!cols'] = sh.cols.map(([l]) => ({ wch: Math.min(40, Math.max(10, l.length + 2)) }));
+     XLSX.utils.book_append_sheet(wb, ws, sh.name.slice(0, 31));
+diff --git a/js/incidents.js b/js/incidents.js
+index f25e8c4..af058fb 100644
+--- a/js/incidents.js
++++ b/js/incidents.js
+@@ -49,3 +49,3 @@ const kvHTML = (pairs) => `<dl class="kv">${pairs.map(([k, v]) => `<div><dt>${es
+ const CARE = { at: 0, loading: null, more: false, all: false, err: '' };
+-function forgetCare() { S.incidents = null; S.feedback = null; Object.assign(CARE, { at: 0, loading: null, more: false, all: false, err: '' }); }
++function forgetCare() { S.incidents = null; S.feedback = null; S.complaints = null; cmpDetail.clear(); Object.assign(CARE, { at: 0, loading: null, more: false, all: false, err: '' }); }
+ function loadCare(force) {
+@@ -56,3 +56,3 @@ function loadCare(force) {
+     if (!S.me || Session.token !== tk) return;
+-    ['incidents', 'feedback'].forEach((k) => putList(k, unpackRows(d[k]), d.t || 0));
++    ['incidents', 'feedback', 'complaints'].forEach((k) => putList(k, unpackRows(d[k]) || [], d.t || 0));
+     CARE.at = (S.syncSeq || 0) === seq ? Date.now() : 0; // something was saved meanwhile: read once more
+@@ -63,3 +63,3 @@ function loadCare(force) {
+ }
+-const CARE_PAGES = ['incidents', 'incident', 'feedback'];
++const CARE_PAGES = ['incidents', 'incident', 'feedback', 'complaints', 'customer-complaints', 'driver-complaints', 'complaint-reports', 'complaint', 'customer'];
+ // after new data: refresh what is on screen without disturbing an open form
+@@ -67,5 +67,5 @@ function careDrawn() {
+   if (!S.me) return;
+-  ['incidents', 'feedback'].forEach((r) => { const a = $(`.nav a[href="#/${r}"]`), n = NAV.find((x) => x.r === r), c = n && n.count(); if (!a) return; $('.cnt', a)?.remove(); if (c) a.insertAdjacentHTML('beforeend', `<span class="cnt alert">${num(c)}</span>`); });
++  ['incidents', 'feedback', 'customer-complaints', 'driver-complaints'].forEach((r) => { const a = $(`.nav a[href="#/${r}"]`), n = NAV.find((x) => x.r === r), c = n && n.count(); if (!a) return; $('.cnt', a)?.remove(); if (c) a.insertAdjacentHTML('beforeend', `<span class="cnt alert">${num(c)}</span>`); });
+   if (S.page === 'dashboard') { const el = $('#dash-care'); if (el) el.innerHTML = careGroups(F('dashboard')); }
+-  if (S.page === 'driver') { const el = $('#pro-care'), d = S.byId.get(S.profileId); if (el && d) el.innerHTML = careOfDriver(d); }
++  if (S.page === 'driver') { const el = $('#pro-care'), d = S.byId.get(S.profileId); if (el && d) el.innerHTML = careOfDriver(d); const cx = $('#pro-cmp'); if (cx && d) cx.innerHTML = cmpOfDriver(d); }
+   if (CARE_PAGES.includes(S.page) && !modalStack.length) render();
+@@ -102,3 +102,3 @@ function careGroups(f) {
+   const n = (list, fn) => (L ? list.filter(fn).length : null);
+-  return dashGroup(['Ride incidents', [
++  return cmpDash(f) + dashGroup(['Ride incidents', [
+     ['Total incidents', n(I, () => true), '#/incidents?tab=all' + q, 'var(--ink)'], ['Missed rides', n(I, (i) => i.incident_type === 'driver_missed'), '#/incidents?tab=driver_missed' + q, 'var(--red)'],
+diff --git a/js/main.js b/js/main.js
+index fabb6a7..5e7cbcd 100644
+--- a/js/main.js
++++ b/js/main.js
+@@ -4,2 +4,3 @@
+ // ---------------------------------------------------------------- routing
++const ID_PAGES = ['driver', 'incident', 'complaint', 'customer'];
+ function parseRoute() {
+@@ -12,3 +13,3 @@ function parseRoute() {
+   if (name === 'drivers' || name === 'joining') r.cat = parts[1] ? (parts[1] === 'none' ? 'none' : SLUG_CAT[parts[1]] || null) : null;
+-  if (name === 'driver' || name === 'incident') r.id = parts[1];
++  if (ID_PAGES.includes(name)) r.id = parts[1];
+   return r;
+@@ -26,2 +27,6 @@ const NAV = [
+   { r: 'feedback', label: 'Customer Feedback Calls', icon: 'phone', count: () => (S.feedback ? S.feedback.filter(fbOpen).length : 0), alert: true },
++  { sec: 'Complaints' },
++  { r: 'customer-complaints', label: 'Customer Complaints', icon: 'flag', count: () => cmpOpenN('customer'), alert: true, on: (r) => r.name === 'complaint' && (cmpById(r.id) || {}).kind === 'customer' },
++  { r: 'driver-complaints', label: 'Driver Complaints', icon: 'flag', count: () => cmpOpenN('driver'), alert: true, on: (r) => r.name === 'complaint' && (cmpById(r.id) || {}).kind === 'driver' },
++  { r: 'complaint-reports', label: 'Complaint Reports', icon: 'chart' },
+   { sec: 'Bans' },
+@@ -40,3 +45,3 @@ function shell(inner) {
+     if (n.show && !n.show()) return '';
+-    const on = r.name === n.r && (n.cat ? r.cat === n.cat : !(n.r === 'drivers' && r.cat)) || (n.r === 'drivers' && !n.cat && r.name === 'driver') || (n.r === 'incidents' && r.name === 'incident');
++    const on = r.name === n.r && (n.cat ? r.cat === n.cat : !(n.r === 'drivers' && r.cat)) || (n.r === 'drivers' && !n.cat && r.name === 'driver') || (n.r === 'incidents' && r.name === 'incident') || !!(n.on && n.on(r));
+     const c = n.count ? n.count() : null;
+@@ -75,2 +80,4 @@ const PAGES = {
+   incidents: { html: pageIncidents }, incident: { html: () => pageIncident(S.route.id), after: afterIncident }, feedback: { html: pageFeedback },
++  complaints: { html: pageComplaints }, 'customer-complaints': { html: pageComplaints }, 'driver-complaints': { html: pageComplaints }, 'complaint-reports': { html: pageComplaintReports },
++  complaint: { html: () => pageComplaint(S.route.id), after: afterComplaint }, customer: { html: () => pageCustomer(S.route.id) },
+   'photo-search': { html: () => PHOTO_PAGE.html(), after: () => PHOTO_PAGE.after() },
+@@ -86,3 +93,3 @@ function render() {
+   if (location.hash !== lastHash && Object.keys(r.q).length) S.f[page] = Object.assign({}, r.q);
+-  const changedPage = S.page !== page || (location.hash !== lastHash && (r.name === 'driver' || r.name === 'incident'));
++  const changedPage = S.page !== page || (location.hash !== lastHash && ID_PAGES.includes(r.name));
+   lastHash = location.hash;
+@@ -252,3 +259,3 @@ async function refreshInBackground() {
+ // in version.json and in every ?v= in index.html, all to the same value.
+-const APP_VERSION = '2026-12-28.4';
++const APP_VERSION = '2026-12-29.1';
+ const UPDATE_KEY = 'jdms_update_try';
+diff --git a/js/pages.js b/js/pages.js
+index 73c0e82..4b7ded4 100644
+--- a/js/pages.js
++++ b/js/pages.js
+@@ -80,2 +80,3 @@ function pageDashboard() {
+     ['new-driver', ICON.plus, 'Add driver', 'primary'], ['new-joining', ICON.join, 'New Registration', ''], ['new-incident', ICON.alert, 'Add New Incident', ''], ['new-feedback', ICON.phone, 'Add Feedback Call', ''],
++    ['new-complaint', ICON.flag, 'Customer Complaint', '', '', 'customer'], ['new-complaint', ICON.flag, 'Driver Complaint', '', '', 'driver'],
+     ['new-ban', ICON.ban, 'Record ban', ''], ['focus-search', ICON.search, 'Find a driver', '']
+@@ -85,6 +86,6 @@ function pageDashboard() {
+     <div class="actions"><button class="btn" data-act="refresh">Refresh</button></div></div>
+-  <div class="quick">${quick.map(([act, ic, label, cls, href]) => `<button type="button" class="qbtn ${cls}" data-act="${act}"${href ? ` data-href="${href}"` : ''}>${ic}<span>${esc(label)}</span></button>`).join('')}</div>
++  <div class="quick">${quick.map(([act, ic, label, cls, href, kind]) => `<button type="button" class="qbtn ${cls}" data-act="${act}"${href ? ` data-href="${href}"` : ''}${kind ? ` data-kind="${kind}"` : ''}>${ic}<span>${esc(label)}</span></button>`).join('')}</div>
+   ${dateChips(f)}
+   <div class="filters">${optSel('cat', f.cat, catOptions(), 'All categories')}${staffSelect('staff', f.staff)}${dateRange(f, 'Custom dates')}${clearBtn(f)}</div>
+-  ${filtered ? '<p class="small muted" style="margin:-4px 0 12px">Date filter uses registration date (or date added) for drivers, visit date for registrations, incident date, call date, and ban / unban dates. "Currently banned" always shows today.</p>' : ''}
++  ${filtered ? '<p class="small muted" style="margin:-4px 0 12px">Date filter uses registration date (or date added) for drivers, visit date for registrations, complaint date, incident date, call date, and ban / unban dates. "Currently banned" always shows today.</p>' : ''}
+   ${groups.map(dashGroup).join('')}<div id="dash-care">${careGroups(f)}</div>
+@@ -300,2 +301,4 @@ function pageProfile(id) {
+   ${joins.filter((j) => j.converted_driver_id === id).map(fromRegistration).join('')}
++  <div class="sec-title" id="sec-cmp"><h2>Complaints</h2><span class="actions"><button class="btn sm" data-act="new-complaint" data-kind="customer" data-driver="${id}">${ICON.plus} Customer Complaint</button><button class="btn sm" data-act="new-complaint" data-kind="driver" data-driver="${id}">${ICON.plus} Driver Complaint</button></span></div>
++  <div id="pro-cmp">${cmpOfDriver(d)}</div>
+   <div class="sec-title" id="sec-care"><h2>Ride incidents and customer feedback</h2></div>
+diff --git a/js/pages2.js b/js/pages2.js
+index 7786978..90961c6 100644
+--- a/js/pages2.js
++++ b/js/pages2.js
+@@ -61,3 +61,3 @@ const ACTION_GROUPS = [
+   ['incident.', 'Ride incidents: all'], ['incident.call', 'Calls recorded'], ['incident.push|incident.call_push', 'Push notifications recorded'], ['incident.closed|incident.reopened', 'Incidents closed / reopened'],
+-  ['feedback.', 'Customer feedback calls'], ['undo.', 'Undone changes'], ['joining.status_changed', 'Registration status changed'], ['joining.converted', 'Moved to Driver Database'], ['driver.duplicate_warning', 'Duplicate warnings']
++  ['complaint.', 'Complaints: all'], ['complaint.created', 'Complaints registered'], ['complaint.followup', 'Complaint follow-ups'], ['feedback.', 'Customer feedback calls'], ['undo.', 'Undone changes'], ['joining.status_changed', 'Registration status changed'], ['joining.converted', 'Moved to Driver Database'], ['driver.duplicate_warning', 'Duplicate warnings']
+ ];
+@@ -102,6 +102,6 @@ function drawActivity() {
+     'joining.converted': 'converted', 'ban.created': 'bans', 'ban.verified': 'bver', 'ban.rejected': 'brej', 'ban.cancelled': 'brej', 'unban.requested': 'ureq', 'unban.approved': 'uapp', 'unban.rejected': 'urej', 'evidence.uploaded': 'ev',
+-    'incident.created': 'inc', 'incident.call': 'iact', 'incident.push': 'iact', 'incident.call_push': 'iact', 'incident.action': 'iact', 'feedback.created': 'fb' };
++    'incident.created': 'inc', 'incident.call': 'iact', 'incident.push': 'iact', 'incident.call_push': 'iact', 'incident.action': 'iact', 'feedback.created': 'fb', 'complaint.created': 'cmp', 'complaint.followup': 'cfu' };
+   for (const a of (S.activity || [])) if (map[a.action] && a.actor_id && (!f.staff || a.actor_id === f.staff)) bump(a.actor_id, a.actor_name, map[a.action]);
+   const cols = [['added', 'Drivers added'], ['verified', 'Drivers verified'], ['wa', 'Added to WhatsApp'], ['visits', 'Office visits'], ['converted', 'Moved to Driver Database'],
+-    ['inc', 'Incidents added'], ['iact', 'Incident actions'], ['fb', 'Feedback calls'],
++    ['inc', 'Incidents added'], ['iact', 'Incident actions'], ['fb', 'Feedback calls'], ['cmp', 'Complaints registered'], ['cfu', 'Complaint follow-ups'],
+     ['bans', 'Bans recorded'], ['ev', 'Evidence uploaded'], ['bver', 'Bans verified'], ['brej', 'Bans rejected / cancelled'], ['ureq', 'Unban requests'], ['uapp', 'Unbans approved'], ['urej', 'Unbans rejected']];
+@@ -392,2 +392,3 @@ ACT.backup = async (el) => {
+       { name: 'Bans', cols: j(S.bans), rows: S.bans },
++      { name: 'Complaints', cols: j(S.complaints || []), rows: S.complaints || [] },
+       { name: 'Files', cols: j(ev), rows: ev },
+diff --git a/js/undo.js b/js/undo.js
+index 4e15c2f..e41d745 100644
+--- a/js/undo.js
++++ b/js/undo.js
+@@ -36,3 +36,4 @@ const UNDO_TITLE = { saveDriver: 'Driver saved', patchDriver: 'Driver changed',
+   saveVehicleModel: 'Vehicle list changed', uploadFile: 'File added', uploadChunk: 'File added', uploadFinish: 'File added', setMainPhoto: 'Main photo changed', removeFile: 'File removed',
+-  saveIncident: 'Ride incident saved', addIncidentAction: 'Incident action saved', saveFeedback: 'Feedback call saved' };
++  saveIncident: 'Ride incident saved', addIncidentAction: 'Incident action saved', saveFeedback: 'Feedback call saved',
++  saveComplaint: 'Complaint saved', addComplaintFollowup: 'Complaint follow-up saved', removeComplaint: 'Complaint removed or brought back' };
+ function undoGroups(list) {
+diff --git a/js/uploads.js b/js/uploads.js
+index d118818..1cf54e8 100644
+--- a/js/uploads.js
++++ b/js/uploads.js
+@@ -230,5 +230,4 @@ async function runUpload(job) {
+   } catch (e) {
+-    console.error('upload', e);
+-    job.error = errMsg(e);
+-    job.stage = 'failed';
++    if (e.code === 'dup_file') { job.dup = true; job.stage = 'done'; job.name = job.file.name; job.note = errMsg(e); }
++    else { console.error('upload', e); job.error = errMsg(e); job.stage = 'failed'; }
+     if (/expired|start again/i.test(job.error)) { job.session = null; job.parts = {}; job.sent = 0; }
+@@ -280,2 +279,6 @@ async function runFileUpload(job) {
+   }
++  // complaint evidence: a fingerprint of the file, so the same file is never stored twice for one complaint
++  if (job.target.kind === 'complaint_evidence' && !job.extra && f.size <= 50 * 1024 * 1024 && window.crypto && crypto.subtle) {
++    try { job.extra = { content_hash: Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await f.arrayBuffer())), (b) => b.toString(16).padStart(2, '0')).join('') }; } catch (_) { /* only for duplicates */ }
++  }
+   const meta = Object.assign({}, job.target, { doc_type: job.docType, file_name: f.name, mime_type: f.type || '', note: job.note_text || null }, job.extra || {});
+@@ -422,3 +425,3 @@ function jobHTML(j) {
+   else if (j.stage === 'processing') line = 'All bytes received · Google Drive is saving the record…';
+-  else if (j.stage === 'done') line = 'Saved in Google Drive';
++  else if (j.stage === 'done') line = j.dup ? '' : 'Saved in Google Drive';
+   else line = '';
+diff --git a/styles.css b/styles.css
+index 12b16eb..fe95b30 100644
+--- a/styles.css
++++ b/styles.css
+@@ -514 +514,12 @@ a.dname:hover{text-decoration:underline}
+ }
++
++/* ---------- complaints ---------- */
++.cmp-tabs{margin:-2px 0 12px}
++.cmp-bars .bar-row{grid-template-columns:minmax(0,210px) minmax(0,1fr) 40px}
++.cmp-rep{list-style:none;margin:0;padding:0}.cmp-rep li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line2)}.cmp-rep li:last-child{border-bottom:0}
++.cmp-rep small,.cmp-drv small{display:block;color:var(--muted);font-size:12.5px}
++.cmp-drv{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fafbfc}.cmp-drv .who{flex:1;min-width:160px}.cmp-drv .avatar{width:40px;height:40px;font-size:14px;border-radius:10px}
++.cmp-hand{padding:0}.cmp-h{font-size:15px;margin:14px 0 8px}
++.form>[data-prevc]:empty,.form>[data-prevd]:empty{display:none}
++.cmp-prev{border:1px solid #f4d39a;background:var(--amber-bg);border-radius:9px;padding:8px 12px}.cmp-prev summary{cursor:pointer}
++@media (max-width:640px){.cmp-tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.cmp-tabs .chip{flex:none}.cmp-bars .bar-row{grid-template-columns:minmax(0,1fr) 90px 30px}}
