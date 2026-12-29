@@ -1,0 +1,178 @@
+diff --git a/js/forms.js b/js/forms.js
+--- a/js/forms.js
++++ b/js/forms.js
+@@ -5,5 +5,4 @@
+ function driverForm(d = {}, preset = {}) {
+-  const isNew = !d.id;
++  const isNew = !d.id, newId = uid();
+   const v = Object.assign({}, preset, d);
+-  const me = S.me.staff_id;
+   const body = `<form class="form" novalidate>
+@@ -97,3 +96,3 @@
+     let res;
+-    try { res = await api('saveDriver', Object.assign({ id: isNew ? null : d.id, row }, flags)); } catch (e) {
++    try { res = isNew ? await api('saveDriver', Object.assign({ id: null, new_id: newId, row }, flags)) : await saveEdit('saveDriver', Object.assign({ id: d.id, row }, flags), d); } catch (e) {
+       if (e.code === 'dup_registration') { // joined at the office, not moved yet
+@@ -103,5 +102,7 @@
+         if (c !== 'add') return false;
+-        res = await api('saveDriver', Object.assign({ row, registration_ok: true }, flags));
++        res = await api('saveDriver', Object.assign({ new_id: newId, row, registration_ok: true }, flags));
+       } else throw e;
+     }
++    if (!res) return false;
++    if (res.unchanged) { toast('No changes to save.'); render(); return true; }
+     await afterSave(['drivers']);
+@@ -116,3 +117,3 @@
+   quickBusy.add(d.id);
+-  try { await api('patchDriver', { id: d.id, patch }); } catch (e) { return toast(errMsg(e), 'err'); } finally { quickBusy.delete(d.id); }
++  try { if (!(await saveEdit('patchDriver', { id: d.id, patch }, d, 'patch'))) return render(); } catch (e) { return toast(errMsg(e), 'err'); } finally { quickBusy.delete(d.id); }
+   await afterSave(['drivers']);
+@@ -140,3 +141,3 @@
+ function joiningForm(j = {}, preset = {}) {
+-  const isNew = !j.id;
++  const isNew = !j.id, newId = uid(), visitId = uid();
+   const v = Object.assign({ visit_date: todayIST(), visit_count: 1, called: 'no' }, preset, j);
+@@ -216,3 +217,6 @@
+     if (isNew && dup) delete row.visit_count;
+-    const r = await api('saveJoining', { id: isNew ? null : j.id, row });
++    if (!isNew && row.visit_count === visitCount(j)) delete row.visit_count; // not changed: a visit recorded meanwhile stays counted
++    const r = isNew ? await api('saveJoining', { id: null, new_id: newId, row }) : await saveEdit('saveJoining', { id: j.id, row }, j);
++    if (!r) return false;
++    if (r.unchanged) { toast('No changes to save.'); render(); return true; }
+     await afterSave(['joining']);
+@@ -225,3 +229,3 @@
+     try {
+-      const r = await api('recordVisit', { id: j.id });
++      const r = await api('recordVisit', { id: j.id, new_id: visitId });
+       await afterSave(['joining']);
+@@ -298,3 +302,3 @@
+   let chosen = driver || null;
+-  const files = []; // {file, type, url}
++  const newId = uid(), files = []; // {file, type, url}
+   const body = `<form class="form" novalidate>
+@@ -372,2 +376,3 @@
+     const ban = await api('createBan', {
++      new_id: newId, // pressed again after a lost answer: still one ban
+       driver_id: chosen.id, ban_date: fd.ban_date, duration_days: days, duration_label: label,
+@@ -571,3 +576,3 @@
+     if (!isNew) row.is_active = !!fd.is_active;
+-    await api('saveStaff', { id: isNew ? null : s.id, row });
++    if (isNew) await api('saveStaff', { id: null, row }); else if (!(await saveEdit('saveStaff', { id: s.id, row }, s))) return false;
+     await afterSave(['staff']);
+diff --git a/js/pages.js b/js/pages.js
+--- a/js/pages.js
++++ b/js/pages.js
+@@ -121,7 +121,15 @@
+ }
++// the last lines are shown at once and read again only when they are older than 30 seconds or something was saved
++let dashLoading = null;
+ async function afterDashboard() {
+-  let data;
+-  try { data = await api('activity', { limit: 12 }); } catch (e) { const b = $('#dash-activity'); if (b) b.innerHTML = `<div class="err">${esc(errMsg(e))}</div>`; return; }
+-  const box = $('#dash-activity'); if (!box) return;
+-  box.innerHTML = activityList(data);
++  const show = () => { const b = $('#dash-activity'); if (b && S.dashLog) b.innerHTML = activityList(S.dashLog.rows); };
++  show();
++  if (S.refreshing || dashLoading || (S.dashLog && Date.now() - S.dashLog.at < 30000)) return;
++  const t = Date.now(), who = Session.token, seq = S.syncSeq || 0;
++  dashLoading = api('activity', { limit: 12 });
++  try {
++    const rows = await dashLoading;
++    if (Session.token === who) S.dashLog = { rows, at: (S.syncSeq || 0) === seq ? t : 0 };
++  } catch (e) { const b = $('#dash-activity'); if (b && !S.dashLog) b.innerHTML = `<div class="err">${esc(errMsg(e))}</div>`; return; } finally { dashLoading = null; }
++  show();
+ }
+@@ -148,2 +156,3 @@
+ function filterDrivers(f, cat) {
++  const ended = f.ban === 'none' || f.ban === 'due' ? unbanDueDrivers() : null; // the ban has ended but nobody has unbanned the driver yet
+   return S.drivers.filter((d) => {
+@@ -155,3 +164,3 @@
+     }
+-    if (f.ban && (f.ban === 'none' ? (d.ban_state === 'active' || d.ban_state === 'pending_verification') : f.ban === 'ever' ? !d.ban_count : d.ban_state !== f.ban)) return false;
++    if (f.ban && (f.ban === 'none' ? (d.ban_state === 'active' || d.ban_state === 'pending_verification' || ended.has(d.id)) : f.ban === 'due' ? !ended.has(d.id) : f.ban === 'ever' ? !d.ban_count : d.ban_state !== f.ban)) return false;
+     if (f.dup && !dupCount(d)) return false;
+@@ -182,3 +191,3 @@
+     ${optSel('ver', f.ver, [['verified', 'Verified'], ['open', 'Pending / not recorded'], ['pending', 'Pending'], ['rejected', 'Rejected'], ['none', 'Not recorded']], 'Verification: any')}
+-    ${optSel('ban', f.ban, [['active', 'Banned now'], ['pending_verification', 'Ban pending verification'], ['scheduled', 'Ban verified, starts later'], ['ever', 'Has any ban history'], ['none', 'Not banned']], 'Ban: any')}
++    ${optSel('ban', f.ban, [['active', 'Banned now'], ['due', 'Unban due (not unbanned yet)'], ['pending_verification', 'Ban pending verification'], ['scheduled', 'Ban verified, starts later'], ['ever', 'Has any ban history'], ['none', 'Not banned']], 'Ban: any')}
+     ${optSel('dup', f.dup, [['1', 'Phone shared with another driver']], 'Duplicate phone: any')}
+diff --git a/js/pages2.js b/js/pages2.js
+--- a/js/pages2.js
++++ b/js/pages2.js
+@@ -183,27 +183,2 @@
+ };
+-// Photos uploaded before optimised copies existed: make the copies on this device (the originals are not touched)
+-async function fillPhotoCopies() {
+-  const box = $('#photo-copies'); if (!box) return;
+-  let list;
+-  try { list = await api('photosWithoutVersions'); } catch (e) { box.innerHTML = `<div class="err">${esc(errMsg(e))}</div>`; return; }
+-  if (!box.isConnected) return;
+-  const busy = new Set(UP.jobs.filter((j) => j.backfill && (j.running || j.stage === 'waiting')).map((j) => j.backfill.id));
+-  const todo = list.filter((f) => !busy.has(f.id));
+-  if (!list.length) { box.innerHTML = '<div class="muted small">Every driver and vehicle photo has its original, optimised copy and thumbnail.</div>'; return; }
+-  box.innerHTML = `<p class="small" style="margin-top:0"><b>${plural(list.length, 'photo')}</b> uploaded earlier ${list.length === 1 ? 'has' : 'have'} only the original. This device can make the optimised copy and thumbnail for ${list.length === 1 ? 'it' : 'them'} and save them in the Optimised and Thumbnail folders. The originals stay exactly as they are.</p>
+-    ${todo.length ? `<button type="button" class="btn primary sm" id="photo-copies-go">Create copies for ${plural(todo.length, 'photo')}</button>` : '<div class="small muted">Already in progress in the Uploads panel.</div>'}`;
+-  const go = $('#photo-copies-go');
+-  if (go) go.onclick = () => {
+-    go.disabled = true;
+-    queueUploads(todo.map((f) => ({ backfill: f, label: (f.doc_type === PHOTO_SLOT.driver ? 'Driver photo' : 'Vehicle photo') + ' · ' + ((S.byId.get(f.driver_id) || {}).full_name || '') })), {
+-      onSettled: (okN, failN) => {
+-        if (okN) toast(`Optimised copies created for ${plural(okN, 'older photo')}.`, 'ok');
+-        if (failN) toast(`${plural(failN, 'photo')} could not get copies. See Uploads at the bottom of the screen.`, 'err');
+-        if (S.page === 'quality') fillPhotoCopies();
+-      }
+-    });
+-    box.innerHTML = '<div class="small muted">Started. Progress is shown in the Uploads panel; you can keep working.</div>';
+-  };
+-}
+-
+ async function afterQuality() {
+diff --git a/js/incidents.js b/js/incidents.js
+--- a/js/incidents.js
++++ b/js/incidents.js
+@@ -49,3 +49,3 @@
+ const CARE = { at: 0, loading: null, more: false, all: false, err: '' };
+-function forgetCare() { S.incidents = null; S.feedback = null; S.complaints = null; cmpDetail.clear(); Object.assign(CARE, { at: 0, loading: null, more: false, all: false, err: '' }); }
++function forgetCare() { S.incidents = null; S.feedback = null; S.complaints = null; cmpDetail.clear(); Object.assign(CARE, { at: 0, loading: null, more: false, all: false, err: '', key: null }); }
+ function loadCare(force) {
+@@ -54,4 +54,6 @@
+   const tk = Session.token, seq = S.syncSeq || 0;
+-  const run = api('careData', { all: CARE.all }).then((d) => {
++  const run = api('careData', { all: CARE.all, have: S.incidents ? CARE.key : null }).then((d) => {
+     if (!S.me || Session.token !== tk) return;
++    if (d.same) { CARE.at = Date.now(); CARE.err = ''; return; } // nothing changed since the last time
++    CARE.key = d.key || null;
+     ['incidents', 'feedback', 'complaints'].forEach((k) => putList(k, unpackRows(d[k]) || [], d.t || 0));
+@@ -300,3 +302,3 @@
+       if (!Object.keys(row).length) return true;
+-      await api('saveIncident', { id: i.id, row });
++      if (!(await saveEdit('saveIncident', { id: i.id, row }, i))) return false;
+       toast('Changes saved.', 'ok'); render(); return true;
+@@ -395,3 +397,3 @@
+     if (row.status === 'closed' && !(await confirmBox(`Close <b>${incNo(i)}</b>? Confirm that no further action is needed.${incNeedsCall(Object.assign({}, i, row, { status: 'new' })) ? '<br><br>The customer has not been contacted yet.' : ''}`, { ok: 'Close incident', title: 'Close incident' }))) return false;
+-    await api('saveIncident', { id: i.id, note: (fd.note || '').trim() || null, row });
++    if (!(await saveEdit('saveIncident', { id: i.id, note: (fd.note || '').trim() || null, row }, i))) return false;
+     toast(row.status === 'closed' ? 'Incident closed.' : done && row.status ? 'Incident reopened.' : 'Changes saved.', 'ok'); render();
+@@ -506,3 +508,3 @@
+       row = changedOnly(row, b);
+-      if (Object.keys(row).length) await api('saveFeedback', { id: b.id, row });
++      if (Object.keys(row).length && !(await saveEdit('saveFeedback', { id: b.id, row }, b))) return false;
+       toast('Changes saved.', 'ok'); render(); return true;
+diff --git a/js/complaints.js b/js/complaints.js
+--- a/js/complaints.js
++++ b/js/complaints.js
+@@ -398,3 +398,3 @@
+       if (!Object.keys(row).length) return true;
+-      await api('saveComplaint', { id: c.id, row });
++      if (!(await saveEdit('saveComplaint', { id: c.id, row }, c))) return false;
+       toast('Changes saved.', 'ok'); render(); return true;
+@@ -455,3 +455,3 @@
+ ACT['cmp-start'] = (el) => withBusy(el, 'Saving…', async () => {
+-  try { await api('saveComplaint', { id: el.dataset.id, row: { status: 'investigating' } }); toast('Status changed to Investigating.', 'ok'); } catch (e) { toast(errMsg(e), 'err'); }
++  try { if (!(await saveEdit('saveComplaint', { id: el.dataset.id, row: { status: 'investigating' } }, cmpById(el.dataset.id) || {}))) return; toast('Status changed to Investigating.', 'ok'); } catch (e) { toast(errMsg(e), 'err'); }
+ }).then(() => render());
+@@ -475,3 +475,3 @@
+     if (row.status === 'rejected' && !(await confirmBox(`Reject <b>${cmpNo(c)}</b>? It stays in the records as Rejected.`, { ok: 'Reject complaint', danger: true }))) return false;
+-    await api('saveComplaint', { id: c.id, note: (fd.note || '').trim() || null, row });
++    if (!(await saveEdit('saveComplaint', { id: c.id, note: (fd.note || '').trim() || null, row }, c))) return false;
+     toast('Changes saved.', 'ok'); render();
