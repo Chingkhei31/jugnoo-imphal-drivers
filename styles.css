@@ -540,3 +540,5 @@ a.dname:hover{text-decoration:underline}
   .filters>label input[type=date]{width:100%;flex:none}
   .tbl-wrap td>.empty{position:sticky;left:0;max-width:calc(100vw - 60px)}
 }
+.back-btn{flex:none}
+@media (max-width:640px){.back-btn{padding:0 10px}.back-btn span{display:none}.top{gap:8px}}
