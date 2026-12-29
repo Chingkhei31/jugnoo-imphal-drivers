@@ -1,0 +1,336 @@
+--- a/index.html
++++ b/index.html
+@@ -21,3 +21,3 @@
+ <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" data-late>
+-<link rel="stylesheet" href="styles.css?v=2026-12-29.4">
++<link rel="stylesheet" href="styles.css?v=2026-12-30.1">
+ </head>
+@@ -28,14 +28,15 @@
+ 
+-<script src="config.js?v=2026-12-29.4"></script>
+-<script src="js/api.js?v=2026-12-29.4"></script>
+-<script src="js/core.js?v=2026-12-29.4"></script>
+-<script src="js/uploads.js?v=2026-12-29.4"></script>
+-<script src="js/forms.js?v=2026-12-29.4"></script>
+-<script src="js/docs.js?v=2026-12-29.4"></script>
+-<script src="js/pages.js?v=2026-12-29.4"></script>
+-<script src="js/pages2.js?v=2026-12-29.4"></script>
+-<script src="js/incidents.js?v=2026-12-29.4"></script>
+-<script src="js/complaints.js?v=2026-12-29.4"></script>
+-<script src="js/undo.js?v=2026-12-29.4"></script>
+-<script src="js/main.js?v=2026-12-29.4"></script>
++<script src="config.js?v=2026-12-30.1"></script>
++<script src="js/api.js?v=2026-12-30.1"></script>
++<script src="js/core.js?v=2026-12-30.1"></script>
++<script src="js/uploads.js?v=2026-12-30.1"></script>
++<script src="js/forms.js?v=2026-12-30.1"></script>
++<script src="js/docs.js?v=2026-12-30.1"></script>
++<script src="js/pages.js?v=2026-12-30.1"></script>
++<script src="js/pages2.js?v=2026-12-30.1"></script>
++<script src="js/incidents.js?v=2026-12-30.1"></script>
++<script src="js/complaints.js?v=2026-12-30.1"></script>
++<script src="js/reckless.js?v=2026-12-30.1"></script>
++<script src="js/undo.js?v=2026-12-30.1"></script>
++<script src="js/main.js?v=2026-12-30.1"></script>
+ </body>
+--- a/js/api.js
++++ b/js/api.js
+@@ -10,3 +10,3 @@
+ const READ_ACTIONS = new Set(['ping', 'whoami', 'bootstrap', 'activity', 'driverExtras', 'joiningFiles', 'joiningExtras', 'banFiles', 'banEvidence',
+-  'allFiles', 'importBatches', 'importRows', 'fileData', 'fileChunk', 'thumbs', 'photoThumbs', 'driverPhotos', 'photosWithoutVersions', 'faceIndex', 'vehicleIndex', 'careData', 'careHistory', 'undoList', 'complaintDetail', 'complaintReport']);
++  'allFiles', 'importBatches', 'importRows', 'fileData', 'fileChunk', 'thumbs', 'photoThumbs', 'driverPhotos', 'photosWithoutVersions', 'faceIndex', 'vehicleIndex', 'careData', 'careHistory', 'undoList', 'complaintDetail', 'complaintReport', 'caseDetail']);
+ 
+@@ -67,3 +67,3 @@
+ // how long to wait for an answer before saying so (a bad connection must never leave a form saying "Saving…" for ever)
+-const SLOW_ACTIONS = new Set(['importSpreadsheet', 'moveJoined', 'undo', 'uploadFile', 'uploadChunk', 'uploadFinish', 'fileData', 'fileChunk']);
++const SLOW_ACTIONS = new Set(['importSpreadsheet', 'moveJoined', 'importCaseNotes', 'undoCaseImport', 'undo', 'uploadFile', 'uploadChunk', 'uploadFinish', 'fileData', 'fileChunk']);
+ const waitFor = (action) => (SLOW_ACTIONS.has(action) ? 330000 : READ_ACTIONS.has(action) ? 60000 : 100000);
+--- a/js/complaints.js
++++ b/js/complaints.js
+@@ -12,3 +12,5 @@
+ };
+-const CMP_STATUS = { pending: ['Pending', 'amber'], investigating: ['Investigating', 'blue'], resolved: ['Resolved', 'green'], rejected: ['Rejected', 'grey'] };
++// the words shown to staff; the stored values are older (pending, investigating, rejected). Only an Admin sets Verified.
++const CMP_STATUS = { pending: ['New', 'amber'], investigating: ['Under Review', 'blue'], verified: ['Verified', 'red'], resolved: ['Resolved', 'green'], rejected: ['Dismissed', 'grey'] };
++const cmpStatusOpts = () => opts(CMP_STATUS).filter(([k]) => (k !== 'rejected' || isManager()) && (k !== 'verified' || isAdmin()));
+ const CMP_METHOD = { call: 'Call', whatsapp: 'WhatsApp', push: 'Push Notification', note: 'Internal note' };
+@@ -32,3 +34,3 @@
+ const cmpOpenN = (kind) => cmpAll().filter((c) => c.kind === kind && !cmpDone(c)).length;
+-// who has two or more complaints against them (rejected ones do not count)
++// who has two or more complaints against them (dismissed ones do not count)
+ function cmpRepeated(list) {
+@@ -121,3 +123,3 @@
+   ['Assigned To', (c) => c.assigned_to_name], ['Action Taken', (c) => c.action_taken], ['Internal Remarks', (c) => c.internal_remarks], ['Resolution Details', (c) => c.resolution], ['Follow-ups', (c) => c.followup_count], ['Last Contact Method', (c) => CMP_METHOD[c.last_method]],
+-  ['Registered By', (c) => c.created_by_name], ['Registered At', (c) => fmtDateTime(c.created_at)], ['Last Updated By', (c) => c.updated_by_name], ['Last Updated At', (c) => fmtDateTime(c.updated_at)], ['Finished By', (c) => c.closed_by_name], ['Finished At', (c) => fmtDateTime(c.closed_at)]
++  ['Registered By', (c) => c.created_by_name], ['Registered At', (c) => fmtDateTime(c.created_at)], ['Last Updated By', (c) => c.updated_by_name], ['Last Updated At', (c) => fmtDateTime(c.updated_at)], ['Verified', (c) => (c.verified_at ? 'Yes' : 'No')], ['Verified By', (c) => c.verified_by_name], ['Driver Cases', (c) => rcOfTarget('complaint', c.id).map(rcNo).join(', ')], ['Finished By', (c) => c.closed_by_name], ['Finished At', (c) => fmtDateTime(c.closed_at)]
+ ];
+@@ -143,4 +145,4 @@
+     ['Total complaints', n(() => true), '#/complaints?tab=all' + q, 'var(--ink)'], ['Customer complaints', n((c) => c.kind === 'customer'), '#/customer-complaints?tab=all' + q, 'var(--purple)'], ['Driver complaints', n((c) => c.kind === 'driver'), '#/driver-complaints?tab=all' + q, 'var(--blue)'],
+-    ['Pending complaints', n((c) => c.status === 'pending'), '#/complaints?tab=pending' + q, 'var(--amber)', true], ['Investigating', n((c) => c.status === 'investigating'), '#/complaints?tab=investigating' + q, 'var(--blue)'],
+-    ['Resolved complaints', n((c) => c.status === 'resolved'), '#/complaints?tab=resolved' + q, 'var(--green)'], ['Rejected complaints', n((c) => c.status === 'rejected'), '#/complaints?tab=rejected' + q, 'var(--grey)'],
++    ['New complaints', n((c) => c.status === 'pending'), '#/complaints?tab=pending' + q, 'var(--amber)', true], ['Under review', n((c) => c.status === 'investigating'), '#/complaints?tab=investigating' + q, 'var(--blue)'],
++    ['Resolved complaints', n((c) => c.status === 'resolved'), '#/complaints?tab=resolved' + q, 'var(--green)'], ['Verified complaints', n((c) => c.status === 'verified'), '#/complaints?tab=verified' + q, 'var(--red)'], ['Dismissed complaints', n((c) => c.status === 'rejected'), '#/complaints?tab=rejected' + q, 'var(--grey)'],
+     ['Drivers with repeated complaints', L ? rep.drivers.length : null, '#/complaint-reports?x=1' + q, 'var(--red)', true], ['Customers with repeated complaints', L ? rep.customers.length : null, '#/complaint-reports?x=1' + q, 'var(--red)', true]]]);
+@@ -184,3 +186,3 @@
+   <div class="sec-title"><h2>Repeated complaints against customers (${rep.customers.length})</h2></div>${cmpRepTable(cmpRepRows(rep.customers, 'customer'), 'cmp-rc', 'Customer')}
+-  <p class="small muted" style="margin:10px 0 0">Two or more complaints about the same person. Rejected complaints are not counted here.</p>
++  <p class="small muted" style="margin:10px 0 0">Two or more complaints about the same person. Dismissed complaints are not counted here.</p>
+   <div class="sec-title"><h2>By assigned staff member</h2></div>${tableHTML('cmp-staff', [
+@@ -191,3 +193,3 @@
+   const m = new Map();
+-  C.forEach((c) => { const k = c.assigned_to || ''; if (!m.has(k)) m.set(k, { name: c.assigned_to_name || 'Not assigned', total: 0, pending: 0, investigating: 0, resolved: 0, rejected: 0 }); const r = m.get(k); r.total++; r[c.status]++; });
++  C.forEach((c) => { const k = c.assigned_to || ''; if (!m.has(k)) m.set(k, { name: c.assigned_to_name || 'Not assigned', total: 0, pending: 0, investigating: 0, verified: 0, resolved: 0, rejected: 0 }); const r = m.get(k); r.total++; r[c.status]++; });
+   return [...m.values()].sort((a, b) => b.total - a.total);
+@@ -220,7 +222,8 @@
+   ${c.removed_at ? `<div class="banner amber" style="margin-top:0"><span><b>This complaint was removed</b> by ${esc(c.removed_by_name || '')} on ${esc(fmtDateTime(c.removed_at))}. Reason: ${esc(c.remove_reason)}</span>${isAdmin() ? `<button class="btn sm" data-act="cmp-restore" data-id="${id}">Bring it back</button>` : ''}</div>` : ''}
+-  <div class="ph"><div><h1><span class="mono">${cmpNo(c)}</span> · ${esc(cmpCat(c))}</h1><p>${CMP_KIND[c.kind]} · ${esc(fmtDate(c.complaint_date))}</p><div class="badges" style="margin-top:8px">${mpill(CMP_STATUS, c.status)} ${pill(lab(PRIORITY, c.priority) + ' priority', (PRIORITY[c.priority] || [])[1])}</div></div>
+-    <div class="actions">${c.removed_at ? '' : `<button class="btn primary" data-act="cmp-follow" data-id="${id}">${ICON.plus} Add follow-up</button>`}${can ? `${c.status === 'pending' ? `<button class="btn" data-act="cmp-start" data-id="${id}">Start investigating</button>` : ''}<button class="btn" data-act="cmp-status" data-id="${id}">${done ? 'Reopen or change' : 'Update status'}</button><button class="btn" data-act="cmp-edit" data-id="${id}">${ICON.edit} Edit</button>` : ''}</div></div>
++  <div class="ph"><div><h1><span class="mono">${cmpNo(c)}</span> · ${esc(cmpCat(c))}</h1><p>${CMP_KIND[c.kind]} · ${esc(fmtDate(c.complaint_date))}</p><div class="badges" style="margin-top:8px">${mpill(CMP_STATUS, c.status)} ${c.verified_at && c.status !== 'verified' ? pill('Was verified', 'outline') : ''} ${pill(lab(PRIORITY, c.priority) + ' priority', (PRIORITY[c.priority] || [])[1])}</div></div>
++    <div class="actions">${c.removed_at ? '' : `<button class="btn primary" data-act="cmp-follow" data-id="${id}">${ICON.plus} Add follow-up</button>`}${can ? `${c.status === 'pending' ? `<button class="btn" data-act="cmp-start" data-id="${id}">Start review</button>` : ''}<button class="btn" data-act="cmp-status" data-id="${id}">${done ? 'Reopen or change' : 'Update status'}</button><button class="btn" data-act="cmp-edit" data-id="${id}">${ICON.edit} Edit</button>` : ''}</div></div>
+   <div class="card"><div class="card-h"><h2>Complaint</h2></div><div class="card-b"><div class="act-text" style="margin:0 0 14px;font-size:15px">${esc(c.description)}</div>${kvHTML([['Ride ID', esc(c.ride_id)], ['Assigned to', esc(c.assigned_to_name)], ['Registered by', `${esc(c.created_by_name)} · ${esc(fmtDateTime(c.created_at))}`], ['Last updated by', `${esc(c.updated_by_name)} · ${esc(fmtDateTime(c.updated_at))}`]])}</div></div>
+   <div class="grid g2" style="margin-top:14px">${c.kind === 'driver' ? drv + cus : cus + drv}</div>
+-  <div class="card" style="margin-top:14px"><div class="card-h"><h2>Action and resolution</h2></div><div class="card-b">${kvHTML([['Latest action taken', esc(c.action_taken)], ['Internal remarks', esc(c.internal_remarks)], ['Resolution details', esc(c.resolution)], ...(c.closed_at ? [[lab(CMP_STATUS, c.status) + ' by', `${esc(c.closed_by_name)} · ${esc(fmtDateTime(c.closed_at))}`]] : [])])}</div></div>
++  <div class="card" style="margin-top:14px"><div class="card-h"><h2>Action and resolution</h2></div><div class="card-b">${kvHTML([['Latest action taken', esc(c.action_taken)], ['Internal remarks', esc(c.internal_remarks)], ['Resolution details', esc(c.resolution)], ...(c.closed_at ? [[lab(CMP_STATUS, c.status) + ' by', `${esc(c.closed_by_name)} · ${esc(fmtDateTime(c.closed_at))}`]] : []), ...(c.verified_at ? [['Verified by', `${esc(c.verified_by_name)} · ${esc(fmtDateTime(c.verified_at))}`]] : [])])}</div></div>
++  ${rcInRecord('complaint', c)}
+   <div class="sec-title"><h2>Contact history</h2>${c.removed_at ? '' : `<button class="btn sm" data-act="cmp-follow" data-id="${id}">${ICON.plus} Add follow-up</button>`}</div>
+@@ -239,5 +242,4 @@
+ }
+-async function afterComplaint() {
+-  const id = S.route.id;
+-  if (!$('#cmp-follow')) return;
++// the change history of a complaint or a driver case: loaded only when it is opened
++function historyBox(id) {
+   const log = $('#cmp-log-card');
+@@ -248,2 +250,7 @@
+   });
++}
++async function afterComplaint() {
++  const id = S.route.id;
++  if (!$('#cmp-follow')) return;
++  historyBox(id);
+   drawCmpEvidence(id, cmpDetail.get(id));
+@@ -308,4 +315,6 @@
+ }
+-function sendCmpEvidence(id, no, files) {
+-  const g = queueUploads(files.map((f) => ({ file: f.file, target: { kind: 'complaint_evidence', complaint_id: id }, docType: f.type, label: 'Evidence · ' + no })), {
++const sendCmpEvidence = (id, no, files) => sendEvidence({ kind: 'complaint_evidence', complaint_id: id }, no, files, 'complaint', id);
++// also used for driver cases (reckless.js)
++function sendEvidence(target, no, files, page, id) {
++  const g = queueUploads(files.map((f) => ({ file: f.file, target, docType: f.type, label: 'Evidence · ' + no })), {
+     onSettled: (okN, failN) => {
+@@ -315,3 +324,3 @@
+       if (failN) toast(`${plural(failN, 'evidence file')} for ${no} not uploaded. Open Uploads at the bottom of the screen and press Retry.`, 'err');
+-      if (okN && S.page === 'complaint' && S.route.id === id && !modalStack.length) render();
++      if (okN && S.page === page && S.route.id === id && !modalStack.length) render();
+     }
+@@ -424,3 +433,3 @@
+   const c = cmpById(el.dataset.id); if (!c) return;
+-  const newId = uid(), done = cmpDone(c), free = !done || isManager(), st = opts(CMP_STATUS).filter(([k]) => k !== c.status && (k !== 'rejected' || isManager()));
++  const newId = uid(), done = cmpDone(c), free = !done || isManager(), st = cmpStatusOpts().filter(([k]) => k !== c.status);
+   const m = openModal({ title: 'Add follow-up – ' + cmpNo(c), wide: true, body: `<form class="form" novalidate>
+@@ -455,3 +464,3 @@
+ ACT['cmp-start'] = (el) => withBusy(el, 'Saving…', async () => {
+-  try { if (!(await saveEdit('saveComplaint', { id: el.dataset.id, row: { status: 'investigating' } }, cmpById(el.dataset.id) || {}))) return; toast('Status changed to Investigating.', 'ok'); } catch (e) { toast(errMsg(e), 'err'); }
++  try { if (!(await saveEdit('saveComplaint', { id: el.dataset.id, row: { status: 'investigating' } }, cmpById(el.dataset.id) || {}))) return; toast('Status changed to Under Review.', 'ok'); } catch (e) { toast(errMsg(e), 'err'); }
+ }).then(() => render());
+@@ -461,3 +470,3 @@
+   const m = openModal({ title: 'Update ' + cmpNo(c), wide: true, body: `<form class="form" novalidate>
+-    ${field('Status', selectHTML('status', opts(CMP_STATUS).filter(([k]) => k !== 'rejected' || isManager()), c.status, { req: true }), { req: true, hint: isManager() ? '' : 'An Admin or Manager rejects or reopens complaints.' })}
++    ${field('Status', selectHTML('status', (cmpStatusOpts().some(([k]) => k === c.status) ? cmpStatusOpts() : cmpStatusOpts().concat([[c.status, lab(CMP_STATUS, c.status)]])), c.status, { req: true }), { req: true, hint: isAdmin() ? 'Verified: you checked it and it is true. It does not make a driver case by itself.' : 'Only an Admin can verify. An Admin or Manager dismisses or reopens complaints.' })}
+     ${field('Assigned to', selectHTML('assigned_to', staffOptions(c.assigned_to), c.assigned_to, { req: true }), { req: true })}
+@@ -466,3 +475,3 @@
+     ${field('Internal remarks', `<textarea name="internal_remarks" maxlength="4000">${val(c.internal_remarks)}</textarea>`, { full: true })}
+-    ${field('Resolution details', `<textarea name="resolution" maxlength="4000">${val(c.resolution)}</textarea>`, { full: true, hint: 'Needed for Resolved and Rejected.' })}
++    ${field('Resolution details', `<textarea name="resolution" maxlength="4000">${val(c.resolution)}</textarea>`, { full: true, hint: 'Needed for Resolved and Dismissed.' })}
+   </form>`, footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-submit>Save</button>' });
+@@ -474,3 +483,3 @@
+     if (!Object.keys(row).length) return true;
+-    if (row.status === 'rejected' && !(await confirmBox(`Reject <b>${cmpNo(c)}</b>? It stays in the records as Rejected.`, { ok: 'Reject complaint', danger: true }))) return false;
++    if (row.status === 'rejected' && !(await confirmBox(`Dismiss <b>${cmpNo(c)}</b>? It stays in the records as Dismissed.`, { ok: 'Dismiss complaint', danger: true }))) return false;
+     if (!(await saveEdit('saveComplaint', { id: c.id, note: (fd.note || '').trim() || null, row }, c))) return false;
+@@ -481,3 +490,3 @@
+   const c = cmpById(el.dataset.id); if (!c) return;
+-  const m = openModal({ title: 'Remove ' + cmpNo(c) + '?', body: `<form class="form" novalidate><div class="full note">Nothing is deleted. The complaint moves to the <b>Removed</b> tab with its contact history and evidence, and you can bring it back. Only Admins and Managers see that tab. If the complaint is not true, use the status <b>Rejected</b> instead.</div>
++  const m = openModal({ title: 'Remove ' + cmpNo(c) + '?', body: `<form class="form" novalidate><div class="full note">Nothing is deleted. The complaint moves to the <b>Removed</b> tab with its contact history and evidence, and you can bring it back. Only Admins and Managers see that tab. If the complaint is not true, use the status <b>Dismissed</b> instead.</div>
+     ${field('Why is it removed?', '<textarea name="reason" required maxlength="500" placeholder="e.g. Registered twice by mistake"></textarea>', { full: true, req: true })}</form>`, footer: '<button class="btn" data-close>Cancel</button><button class="btn danger" data-submit>Remove complaint</button>' });
+--- a/js/core.js
++++ b/js/core.js
+@@ -89,3 +89,7 @@
+   'complaint.created': 'Complaint registered', 'complaint.updated': 'Complaint edited', 'complaint.status_changed': 'Complaint status changed', 'complaint.reopened': 'Complaint reopened', 'complaint.followup': 'Complaint follow-up added',
+-  'complaint.evidence': 'Complaint evidence added', 'complaint.evidence_removed': 'Complaint evidence removed', 'complaint.removed': 'Complaint removed', 'complaint.restored': 'Complaint brought back'
++  'complaint.evidence': 'Complaint evidence added', 'complaint.evidence_removed': 'Complaint evidence removed', 'complaint.removed': 'Complaint removed', 'complaint.restored': 'Complaint brought back', 'complaint.linked': 'Complaint linked to a driver case', 'complaint.unlinked': 'Complaint link removed',
++  'case.created': 'Driver case created', 'case.updated': 'Driver case edited', 'case.status_changed': 'Driver case status changed', 'case.verified': 'Violation verified', 'case.dismissed': 'Driver case dismissed', 'case.remark': 'Driver case remark added',
++  'case.linked_customer': 'Customer complaint linked to a case', 'case.linked_driver': 'Driver complaint linked to a case', 'case.linked_ride': 'Ride record linked to a case', 'case.linked_ban': 'Ban linked to a case', 'case.unlinked': 'Link removed from a case',
++  'case.evidence': 'Case evidence added', 'case.evidence_removed': 'Case evidence removed', 'case.removed': 'Driver case removed', 'case.restored': 'Driver case brought back', 'warning.issued': 'Warning recorded', 'warning.removed': 'Warning withdrawn',
++  'casenote.imported': 'Old driver remarks imported', 'casenote.reviewed': 'Old driver remark reviewed', 'casenote.import_undone': 'Import of old remarks taken back'
+ };
+@@ -311,3 +315,3 @@
+   saveCacheSoon();
+-  if (s.reload) { loadCore().then(() => { if (S.page && !modalStack.length) render(); }).catch((e) => toast(errMsg(e), 'err')); return; }
++  if (s.reload) { Promise.all([loadCore(), S.incidents ? loadCare(true) : null]).then(() => { if (S.page && !modalStack.length) render(); }).catch((e) => toast(errMsg(e), 'err')); return; }
+   const removed = s.removed || {}, t = s.t || 0;
+@@ -335,2 +339,3 @@
+   if (S.feedback) merge('feedback', s.feedback, (a, b) => b.fb_no - a.fb_no);
++  ['cases', 'case_links', 'case_remarks', 'case_warnings', 'case_notes'].forEach((k) => { if (S[k]) merge(k, s[k], (a, b) => (b.case_no || b.warn_no || b.note_no || 0) - (a.case_no || a.warn_no || a.note_no || 0) || tsOf(b.created_at) - tsOf(a.created_at)); });
+   if (S.complaints) merge('complaints', s.complaints, (a, b) => tsOf(b.created_at) - tsOf(a.created_at) || b.cmp_no - a.cmp_no);
+--- a/js/forms.js
++++ b/js/forms.js
+@@ -300,3 +300,3 @@
+ // ---------------------------------------------------------------- bans
+-function banForm(driver) {
++function banForm(driver, onSaved) { // onSaved(ban): e.g. link it to a driver case
+   let chosen = driver || null;
+@@ -381,2 +381,3 @@
+     });
++    if (onSaved) await onSaved(ban);
+     await reloadBans();
+--- a/js/incidents.js
++++ b/js/incidents.js
+@@ -48,4 +48,5 @@
+ // ---------------------------------------------------------------- loading
++const RC_KEYS = ['cases', 'case_links', 'case_remarks', 'case_warnings', 'case_notes']; // reckless.js
+ const CARE = { at: 0, loading: null, more: false, all: false, err: '' };
+-function forgetCare() { S.incidents = null; S.feedback = null; S.complaints = null; cmpDetail.clear(); Object.assign(CARE, { at: 0, loading: null, more: false, all: false, err: '', key: null }); }
++function forgetCare() { S.incidents = null; S.feedback = null; S.complaints = null; RC_KEYS.forEach((k) => { S[k] = null; }); rcMemo = null; rcDetail.clear(); Object.assign(RC_IMP, { rows: null, result: null, file: '' }); cmpDetail.clear(); Object.assign(CARE, { at: 0, loading: null, more: false, all: false, err: '', key: null }); }
+ function loadCare(force) {
+@@ -58,3 +59,3 @@
+     CARE.key = d.key || null;
+-    ['incidents', 'feedback', 'complaints'].forEach((k) => putList(k, unpackRows(d[k]) || [], d.t || 0));
++    ['incidents', 'feedback', 'complaints'].concat(RC_KEYS).forEach((k) => putList(k, unpackRows(d[k]) || [], d.t || 0));
+     CARE.at = (S.syncSeq || 0) === seq ? Date.now() : 0; // something was saved meanwhile: read once more
+@@ -65,3 +66,4 @@
+ }
+-const CARE_PAGES = ['incidents', 'incident', 'feedback', 'complaints', 'customer-complaints', 'driver-complaints', 'complaint-reports', 'complaint', 'customer'];
++const CARE_PAGES = ['incidents', 'incident', 'feedback', 'complaints', 'customer-complaints', 'driver-complaints', 'complaint-reports', 'complaint', 'customer',
++  'case', 'reckless', 'reckless-drivers', 'reckless-cases', 'reckless-warnings', 'reckless-bans', 'reckless-repeat', 'reckless-reports'];
+ // after new data: refresh what is on screen without disturbing an open form
+@@ -69,5 +71,5 @@
+   if (!S.me) return;
+-  ['incidents', 'feedback', 'customer-complaints', 'driver-complaints'].forEach((r) => { const a = $(`.nav a[href="#/${r}"]`), n = NAV.find((x) => x.r === r), c = n && n.count(); if (!a) return; $('.cnt', a)?.remove(); if (c) a.insertAdjacentHTML('beforeend', `<span class="cnt alert">${num(c)}</span>`); });
++  ['incidents', 'feedback', 'customer-complaints', 'driver-complaints', 'reckless-cases'].forEach((r) => { const a = $(`.nav a[href="#/${r}"]`), n = NAV.find((x) => x.r === r), c = n && n.count(); if (!a) return; $('.cnt', a)?.remove(); if (c) a.insertAdjacentHTML('beforeend', `<span class="cnt alert">${num(c)}</span>`); });
+   if (S.page === 'dashboard') { const el = $('#dash-care'); if (el) el.innerHTML = careGroups(F('dashboard')); }
+-  if (S.page === 'driver') { const el = $('#pro-care'), d = S.byId.get(S.profileId); if (el && d) el.innerHTML = careOfDriver(d); const cx = $('#pro-cmp'); if (cx && d) cx.innerHTML = cmpOfDriver(d); }
++  if (S.page === 'driver') { const el = $('#pro-care'), d = S.byId.get(S.profileId); if (el && d) el.innerHTML = careOfDriver(d); const cx = $('#pro-cmp'); if (cx && d) cx.innerHTML = cmpOfDriver(d); const rx = $('#pro-rc'); if (rx && d) rx.innerHTML = rcOfDriver(d); }
+   if (CARE_PAGES.includes(S.page) && !modalStack.length) render();
+@@ -189,2 +191,3 @@
+   ${fbs.length ? fbs.map(fbCard).join('') : '<div class="note">No feedback call linked to this incident yet.</div>'}
++  ${rcInRecord('ride', i)}
+   ${near.length ? `<div class="sec-title"><h2>Other incidents of this driver or customer (${near.length})</h2></div>${careMini(near)}` : ''}
+--- a/js/main.js
++++ b/js/main.js
+@@ -4,3 +4,3 @@
+ // ---------------------------------------------------------------- routing
+-const ID_PAGES = ['driver', 'incident', 'complaint', 'customer'];
++const ID_PAGES = ['driver', 'incident', 'complaint', 'customer', 'case'];
+ function parseRoute() {
+@@ -31,2 +31,10 @@
+   { r: 'complaint-reports', label: 'Complaint Reports', icon: 'chart' },
++  { sec: 'Reckless & Irregular Drivers' },
++  { r: 'reckless', label: 'Overview', icon: 'shield' },
++  { r: 'reckless-drivers', label: 'All Recorded Drivers', icon: 'users', on: (r) => r.name === 'reckless-import' },
++  { r: 'reckless-cases', label: 'Incident Records', icon: 'alert', count: () => rcOpenN(), alert: true, on: (r) => r.name === 'case' },
++  { r: 'reckless-warnings', label: 'Warning History', icon: 'flag' },
++  { r: 'reckless-bans', label: 'Ban & Unban History', icon: 'ban' },
++  { r: 'reckless-repeat', label: 'Repeat Offenders', icon: 'log' },
++  { r: 'reckless-reports', label: 'Reports', icon: 'chart' },
+   { sec: 'Bans' },
+@@ -56,3 +64,3 @@
+         ${navAt > 0 || S.page !== 'dashboard' ? `<button type="button" class="btn back-btn" data-act="go-back" title="Go back to the page before" aria-label="Back">${ICON.back}<span>Back</span></button>` : ''}
+-        <div class="search" role="search">${ICON.search}<input id="gsearch" type="search" placeholder="Search any driver: name, Driver ID, mobile or vehicle number" autocomplete="off" aria-label="Search drivers"><div class="search-drop hidden" id="gdrop"></div></div>
++        <div class="search" role="search">${ICON.search}<input id="gsearch" type="search" placeholder="Search driver, Driver ID, phone, vehicle no., RC / CC / INC number or ride ID" autocomplete="off" aria-label="Search drivers"><div class="search-drop hidden" id="gdrop"></div></div>
+         <div class="top-right"><button type="button" class="btn sm undo-btn" data-act="undo-list" title="See recent changes and undo a mistake">${ICON.undo}<span>Undo</span></button>${S.refreshing ? '<span class="upd-pill" id="upd-pill">Updating…</span>' : ''}<span class="small muted who-name">${esc(S.me.full_name)} · ${esc(ROLE[S.me.role])}</span></div></header>
+@@ -83,2 +91,4 @@
+   complaint: { html: () => pageComplaint(S.route.id), after: afterComplaint }, customer: { html: () => pageCustomer(S.route.id) },
++  reckless: { html: pageReckless }, 'reckless-drivers': { html: pageRecklessDrivers }, 'reckless-cases': { html: pageRecklessCases }, 'reckless-warnings': { html: pageRecklessWarnings }, 'reckless-bans': { html: pageRecklessBans },
++  'reckless-repeat': { html: pageRecklessRepeat }, 'reckless-reports': { html: pageRecklessReports }, 'reckless-import': { html: pageRecklessImport, after: afterRecklessImport }, case: { html: () => pageCase(S.route.id), after: afterCase },
+   'photo-search': { html: () => PHOTO_PAGE.html(), after: () => PHOTO_PAGE.after() },
+@@ -121,2 +131,4 @@
+   if (r.name === 'customer') return '#/customer-complaints';
++  if (r.name === 'case') return '#/reckless-cases';
++  if (r.name === 'reckless-import') return '#/reckless-drivers';
+   return '#/dashboard';
+@@ -170,7 +182,8 @@
+     const j = driverMatches(q, 5, S.joining.filter((x) => !x.converted_driver_id).map((x) => Object.assign({}, x, { _j: true, mobile_digits: x.mobile_digits })));
+-    hits = d.map((x) => ({ href: '#/driver/' + x.id, html: `<div class="avatar" style="width:32px;height:32px;font-size:12px;border-radius:8px">${esc(initials(x.full_name))}</div><div class="who"><b>${esc(x.full_name)}</b><small>${esc(x.driver_uid || 'no ID')} · ${esc(x.mobile || '')} · ${esc(catNames(x))}</small></div>${driverBanBadge(x) || statusPill(x.status)}` }))
++    const rec = recordHits(q);
++    hits = rec.concat(d.map((x) => ({ href: '#/driver/' + x.id, html: `<div class="avatar" style="width:32px;height:32px;font-size:12px;border-radius:8px">${esc(initials(x.full_name))}</div><div class="who"><b>${esc(x.full_name)}</b><small>${esc(x.driver_uid || 'no ID')} · ${esc(x.mobile || '')} · ${esc(catNames(x))}</small></div>${driverBanBadge(x) || statusPill(x.status)}` })))
+       .concat(j.map((x) => ({ joining: x.id, html: `<div class="avatar" style="width:32px;height:32px;font-size:12px;border-radius:8px;background:var(--blue-bg);color:var(--blue)">${esc(initials(x.full_name))}</div><div class="who"><b>${esc(x.full_name)}</b><small>Registration · ${esc(x.mobile || '')}${x.category ? ' · ' + esc(CAT[x.category]) : ''}</small></div>${joinPill(x.joining_status)}` })));
+     hl = 0;
+-    drop.innerHTML = hits.length ? `${d.length ? '<div class="grp">REGISTERED DRIVERS</div>' : ''}${hits.map((h, i) => (i === d.length && j.length ? '<div class="grp">REGISTRATIONS</div>' : '') + `<button type="button" data-i="${i}" class="${i === hl ? 'hl' : ''}">${h.html}</button>`).join('')}`
+-      : '<div class="empty" style="padding:16px">No driver or registration found.</div>';
++    drop.innerHTML = hits.length ? `${hits.map((h, i) => (i === 0 && rec.length ? '<div class="grp">RECORDS</div>' : i === rec.length && d.length ? '<div class="grp">REGISTERED DRIVERS</div>' : i === rec.length + d.length && j.length ? '<div class="grp">REGISTRATIONS</div>' : '') + `<button type="button" data-i="${i}" class="${i === hl ? 'hl' : ''}">${h.html}</button>`).join('')}`
++      : '<div class="empty" style="padding:16px">No driver, registration or record found.</div>';
+     drop.classList.remove('hidden');
+@@ -278,3 +291,3 @@
+ // in version.json and in every ?v= in index.html, all to the same value.
+-const APP_VERSION = '2026-12-29.4';
++const APP_VERSION = '2026-12-30.1';
+ const UPDATE_KEY = 'jdms_update_try';
+--- a/js/pages.js
++++ b/js/pages.js
+@@ -251,3 +251,3 @@
+   ${dupCount(d) ? `<div class="banner amber">This phone number is also used by ${S.drivers.filter((x) => x.id !== d.id && x.mobile_digits === d.mobile_digits).map((x) => `<a href="#/driver/${x.id}"><b>${esc(x.full_name)}</b>${x.driver_uid ? ' (' + esc(x.driver_uid) + ')' : ''}</a>`).join(', ')}. Check whether it is the same person.</div>` : ''}
+-  <nav class="jump" aria-label="Sections of this profile">${[['photos', 'Photos'], ['details', 'Details'], ['cats', 'Categories'], ['docs', 'Documents'], ['bans', `Bans (${bans.length})`], ['visits', `Office visits (${joins.length})`], ['care', 'Incidents & feedback'], ['activity', 'Activity']].map(([k, l]) => `<button type="button" data-act="jump" data-to="sec-${k}">${esc(l)}</button>`).join('')}</nav>
++  <nav class="jump" aria-label="Sections of this profile">${[['photos', 'Photos'], ['details', 'Details'], ['cats', 'Categories'], ['docs', 'Documents'], ['bans', `Bans (${bans.length})`], ['visits', `Office visits (${joins.length})`], ['care', 'Incidents & feedback'], ['rc', 'Reckless & irregular'], ['activity', 'Activity']].map(([k, l]) => `<button type="button" data-act="jump" data-to="sec-${k}">${esc(l)}</button>`).join('')}</nav>
+   <div class="card photos-card" id="sec-photos"><div class="card-h"><h2>Photos</h2><span class="small muted">Stored in Google Drive · only signed-in staff can see them</span></div>
+@@ -314,2 +314,4 @@
+   <div id="pro-care">${careOfDriver(d)}</div>
++  <div class="sec-title" id="sec-rc"><h2>Reckless & Irregular Driver History</h2><span class="actions">${rcProfileBtns(id)}</span></div>
++  <div id="pro-rc">${rcOfDriver(d)}</div>
+   <div class="sec-title" id="sec-activity"><h2>Staff activity history</h2></div>
+@@ -337,2 +339,3 @@
+   const id = S.profileId;
++  if (S.route.q.to === 'rc' && S.rcJump !== location.hash + navAt) { S.rcJump = location.hash + navAt; const t = $('#sec-rc'); if (t) t.scrollIntoView({ block: 'start' }); } // opened from the reckless / irregular lists
+   thumbsOnScreen();
+--- a/js/pages2.js
++++ b/js/pages2.js
+@@ -61,3 +61,3 @@
+   ['incident.', 'Ride incidents: all'], ['incident.call', 'Calls recorded'], ['incident.push|incident.call_push', 'Push notifications recorded'], ['incident.closed|incident.reopened', 'Incidents closed / reopened'],
+-  ['complaint.', 'Complaints: all'], ['complaint.created', 'Complaints registered'], ['complaint.followup', 'Complaint follow-ups'], ['feedback.', 'Customer feedback calls'], ['undo.', 'Undone changes'], ['joining.status_changed', 'Registration status changed'], ['joining.converted', 'Moved to Driver Database'], ['driver.duplicate_warning', 'Duplicate warnings']
++  ['case.|casenote.', 'Reckless / irregular driver cases'], ['case.verified', 'Violations verified'], ['case.linked_|case.unlinked', 'Records linked to cases'], ['warning.', 'Driver warnings'], ['complaint.', 'Complaints: all'], ['complaint.created', 'Complaints registered'], ['complaint.followup', 'Complaint follow-ups'], ['feedback.', 'Customer feedback calls'], ['undo.', 'Undone changes'], ['joining.status_changed', 'Registration status changed'], ['joining.converted', 'Moved to Driver Database'], ['driver.duplicate_warning', 'Duplicate warnings']
+ ];
+@@ -368,2 +368,4 @@
+       { name: 'Complaints', cols: j(S.complaints || []), rows: S.complaints || [] },
++      { name: 'Driver cases', cols: j(S.cases || []), rows: S.cases || [] }, { name: 'Case links', cols: j(S.case_links || []), rows: S.case_links || [] }, { name: 'Case remarks', cols: j(S.case_remarks || []), rows: S.case_remarks || [] },
++      { name: 'Driver warnings', cols: j(S.case_warnings || []), rows: S.case_warnings || [] }, { name: 'Old driver remarks', cols: j(S.case_notes || []), rows: S.case_notes || [] },
+       { name: 'Files', cols: j(ev), rows: ev },
+--- a/js/undo.js
++++ b/js/undo.js
+@@ -37,3 +37,4 @@
+   saveIncident: 'Ride incident saved', addIncidentAction: 'Incident action saved', saveFeedback: 'Feedback call saved',
+-  saveComplaint: 'Complaint saved', addComplaintFollowup: 'Complaint follow-up saved', removeComplaint: 'Complaint removed or brought back' };
++  saveComplaint: 'Complaint saved', addComplaintFollowup: 'Complaint follow-up saved', removeComplaint: 'Complaint removed or brought back',
++  saveCase: 'Driver case saved', addCaseRemark: 'Case remark saved', linkCase: 'Record linked to a case', unlinkCase: 'Link removed', saveWarning: 'Warning saved', removeWarning: 'Warning withdrawn', removeCase: 'Driver case removed or brought back', reviewCaseNote: 'Old remark reviewed' };
+ function undoGroups(list) {
+--- a/js/uploads.js
++++ b/js/uploads.js
+@@ -250,4 +250,4 @@
+   }
+-  // complaint evidence: a fingerprint of the file, so the same file is never stored twice for one complaint
+-  if (job.target.kind === 'complaint_evidence' && !job.extra && f.size <= 50 * 1024 * 1024 && window.crypto && crypto.subtle) {
++  // evidence of complaints and driver cases: a fingerprint of the file, so the same file is never stored twice
++  if ((job.target.kind === 'complaint_evidence' || job.target.kind === 'case_evidence') && !job.extra && f.size <= 50 * 1024 * 1024 && window.crypto && crypto.subtle) {
+     try { job.extra = { content_hash: Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await f.arrayBuffer())), (b) => b.toString(16).padStart(2, '0')).join('') }; } catch (_) { /* only for duplicates */ }
+--- a/styles.css
++++ b/styles.css
+@@ -544 +544,15 @@
+ @media (max-width:640px){.back-btn{padding:0 10px}.back-btn span{display:none}.top{gap:8px}}
++
++/* ---------- 30 Dec 2026: reckless and irregular drivers ---------- */
++.rc-bars .bar-row{grid-template-columns:minmax(0,230px) minmax(0,1fr) 62px}
++.rc-orig{white-space:pre-wrap;overflow-wrap:anywhere}
++.rc-counts{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}.rc-counts>div{border:1px solid var(--line);border-radius:10px;background:#fff;padding:8px 12px;font-size:13.5px;color:var(--muted)}
++.rc-counts b{color:var(--ink);font-size:16px;margin-right:2px}.rc-counts small{display:block;font-size:12.5px}
++.rc-linked{margin-bottom:10px}.rc-linked .card-h{align-items:flex-start}
++.rc-ref{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;margin-bottom:8px;color:var(--ink);text-decoration:none}.rc-ref:hover{border-color:#cfd4db}.rc-ref small{display:block;font-size:13px}
++.rc-tl li.click{cursor:pointer}.rc-tl li.click:hover{background:#fafbfc}
++.rc-ticks{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:0 12px}
++.rc-tick{display:flex;gap:12px;align-items:flex-start;padding:11px 0;border-bottom:1px solid var(--line2);cursor:pointer;font-weight:400}.rc-tick:last-child{border-bottom:0}
++.rc-tick input{width:20px;height:20px;flex:none;margin-top:1px}.rc-tick small{display:block;font-size:13px;color:var(--muted)}.rc-tick small.clamp{display:-webkit-box;-webkit-line-clamp:2}.rc-tick.off{opacity:.55;cursor:default}
++.rc-list{margin:0 0 14px;padding-left:20px;line-height:1.7}
++@media (max-width:640px){.rc-bars .bar-row{grid-template-columns:minmax(0,1fr) 70px 56px}.rc-counts>div{flex:1 1 130px}.sec-title{flex-wrap:wrap}}
+--- a/version.json
++++ b/version.json
+@@ -1 +1 @@
+-{"version":"2026-12-29.4"}
++{"version":"2026-12-30.1"}
