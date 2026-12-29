@@ -359,7 +359,7 @@ function complaintForm(kind, c, preset = {}) {
         ${field('Driver phone number', `<input name="driver_mobile" value="${val(o.driver_mobile)}" autocomplete="off" inputmode="tel" maxlength="20">`)}${field('Vehicle category', selectHTML('vehicle_category', catOptions(), o.vehicle_category, { blank: 'Not known' }))}</div><button type="button" class="btn sm" data-find style="margin-top:8px">Find in the Driver Database instead</button>`;
       form.driver_uid.addEventListener('change', () => { const u = form.driver_uid.value.trim().toLowerCase(), d = u && S.drivers.find((x) => x.driver_uid && x.driver_uid.toLowerCase() === u); if (d) setDrv(d); });
     } else {
-      box.innerHTML = '<div data-pick></div><button type="button" class="btn sm" data-hand style="margin-top:8px">Driver not in the list? Type the details</button>';
+      box.innerHTML = '<div class="f" data-pick></div><button type="button" class="btn sm" data-hand style="margin-top:8px">Driver not in the list? Type the details</button>';
       mountPicker(box.querySelector('[data-pick]'), setDrv, 'Find the driver: name, Driver ID or phone number');
     }
     const on = (s, fn) => { const b = box.querySelector(s); if (b) b.onclick = fn; };
