@@ -53,7 +53,7 @@ function shell(inner) {
       <div class="side-foot"><b>${esc(S.me.full_name)}</b><span>${esc(ROLE[S.me.role])}</span> · <a href="#" data-act="password" style="color:#c9ced8">Password</a> · <a href="#" data-act="logout" style="color:#c9ced8">Sign out</a><div data-install-slot="side">${installLink('side')}</div></div></aside>
     <div class="main">
       <header class="top"><button class="btn menu-btn" data-act="menu" aria-label="Menu">${ICON.menu}</button>
-        <div class="search" role="search">${ICON.search}<input id="gsearch" type="search" placeholder="Search any driver: name, Driver ID or mobile number" autocomplete="off" aria-label="Search drivers"><div class="search-drop hidden" id="gdrop"></div></div>
+        <div class="search" role="search">${ICON.search}<input id="gsearch" type="search" placeholder="Search any driver: name, Driver ID, mobile or vehicle number" autocomplete="off" aria-label="Search drivers"><div class="search-drop hidden" id="gdrop"></div></div>
         <div class="top-right"><button type="button" class="btn sm undo-btn" data-act="undo-list" title="See recent changes and undo a mistake">${ICON.undo}<span>Undo</span></button>${S.refreshing ? '<span class="upd-pill" id="upd-pill">Updating…</span>' : ''}<span class="small muted who-name">${esc(S.me.full_name)} · ${esc(ROLE[S.me.role])}</span></div></header>
       ${dueStrip()}<main class="content" id="page">${inner}</main>
     </div></div>`;
@@ -84,6 +84,7 @@ const PAGES = {
   'vehicle-search': { html: () => VEHICLE_PAGE.html(), after: () => VEHICLE_PAGE.after() }
 };
 
+ACT['reload-page'] = () => location.reload();
 let lastHash = null;
 function render() {
   if (!S.me) return;
@@ -178,7 +179,7 @@ function loginPage(msg = '', tab = 'in') {
       <div><h1>Every driver, every ban, every decision – on record.</h1><p>One place for the Jugnoo Imphal team to register drivers, verify documents, manage bans with evidence and see who did what.</p>
       <ul><li><i></i>Driver master database by category</li><li><i></i>Office visits and joining register</li><li><i></i>Ban and unban workflow with screenshots</li><li><i></i>Full staff activity history</li></ul></div>
       <p class="small">For Jugnoo Imphal staff only.</p></div>
-    <div class="login-box"><div class="login-card">
+    <main class="login-box"><div class="login-card">
       <div class="tabs"><button class="${tab === 'in' ? 'on' : ''}" data-tab="in">Sign in</button><button class="${tab === 'up' ? 'on' : ''}" data-tab="up">Create my login</button></div>
       ${msg ? `<div class="${/^✓/.test(msg) ? 'note' : 'err'}">${esc(msg.replace(/^✓\s*/, ''))}</div>` : ''}
       <form id="auth-form" novalidate>
@@ -189,7 +190,7 @@ function loginPage(msg = '', tab = 'in') {
       </form>
       ${tab === 'in' ? '<p class="small muted" style="margin-top:16px">Forgot your password? Ask an Admin to reset it.</p>' : ''}
       <div data-install-slot="login">${installLink('login')}</div>
-    </div></div></div>`;
+    </div></main></div>`;
   $$('[data-tab]').forEach((b) => b.onclick = () => loginPage('', b.dataset.tab));
   $('#auth-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -230,7 +231,7 @@ async function start() {
   $('#root').innerHTML = '<div class="loading"><div><div class="spin"></div>Loading drivers…</div></div>';
   try { await loadCore(); } catch (e) {
     if (e.code === 'auth') return; // the sign-in page is already shown
-    $('#root').innerHTML = `<div class="loading"><div class="err">Could not load data: ${esc(errMsg(e))} <button class="btn sm" onclick="location.reload()">Try again</button></div></div>`;
+    $('#root').innerHTML = `<div class="loading"><div class="err">Could not load data: ${esc(errMsg(e))} <button class="btn sm" data-act="reload-page">Try again</button></div></div>`;
     return;
   }
   render();
@@ -257,7 +258,7 @@ async function refreshInBackground() {
 // ---------------------------------------------------------------- automatic updates
 // The version of this copy of the app. When a new version is published, change it here,
 // in version.json and in every ?v= in index.html, all to the same value.
-const APP_VERSION = '2026-12-29.2';
+const APP_VERSION = '2026-12-29.3';
 const UPDATE_KEY = 'jdms_update_try';
 let updateTimer = null;
 let updateNoted = false;
@@ -332,6 +333,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 }
 
 (function boot() {
+  if (window.top !== window.self) return; // never shown inside another website
   if (!CFG.apiUrl) return setupPage();
   Session.load();
   onSignedOut = (msg) => { S.me = null; forgetThumbs(); while (modalStack.length) modalStack[modalStack.length - 1].close(); loginPage(msg); };

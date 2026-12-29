@@ -119,11 +119,19 @@ function pageDashboard() {
     <div class="card"><div class="card-h"><h2>Recent activity</h2><a class="small" href="#/activity">All activity →</a></div><div class="card-b" id="dash-activity"><div class="muted small">Loading…</div></div></div>
   </div>`;
 }
+// the last lines are shown at once and read again only when they are older than 30 seconds or something was saved
+let dashLoading = null;
 async function afterDashboard() {
-  let data;
-  try { data = await api('activity', { limit: 12 }); } catch (e) { const b = $('#dash-activity'); if (b) b.innerHTML = `<div class="err">${esc(errMsg(e))}</div>`; return; }
-  const box = $('#dash-activity'); if (!box) return;
-  box.innerHTML = activityList(data);
+  const show = () => { const b = $('#dash-activity'); if (b && S.dashLog) b.innerHTML = activityList(S.dashLog.rows); };
+  show();
+  if (S.refreshing || dashLoading || (S.dashLog && Date.now() - S.dashLog.at < 30000)) return;
+  const t = Date.now(), who = Session.token, seq = S.syncSeq || 0;
+  dashLoading = api('activity', { limit: 12 });
+  try {
+    const rows = await dashLoading;
+    if (Session.token === who) S.dashLog = { rows, at: (S.syncSeq || 0) === seq ? t : 0 };
+  } catch (e) { const b = $('#dash-activity'); if (b && !S.dashLog) b.innerHTML = `<div class="err">${esc(errMsg(e))}</div>`; return; } finally { dashLoading = null; }
+  show();
 }
 function activityList(rows) {
   if (!rows.length) return '<div class="muted">No activity yet.</div>';
@@ -146,6 +154,7 @@ ACT['export-cat-stats'] = (el) => {
 
 // ---------------------------------------------------------------- drivers
 function filterDrivers(f, cat) {
+  const ended = f.ban === 'none' || f.ban === 'due' ? unbanDueDrivers() : null; // the ban has ended but nobody has unbanned the driver yet
   return S.drivers.filter((d) => {
     if (cat && !hasCat(d, cat)) return false;
     if (f.status && (f.status === 'none' ? d.status : d.status !== f.status)) return false;
@@ -153,7 +162,7 @@ function filterDrivers(f, cat) {
     if (f.ver) {
       if (f.ver === 'open' ? (d.verification_status === 'verified' || d.verification_status === 'rejected') : f.ver === 'none' ? d.verification_status : d.verification_status !== f.ver) return false;
     }
-    if (f.ban && (f.ban === 'none' ? (d.ban_state === 'active' || d.ban_state === 'pending_verification') : f.ban === 'ever' ? !d.ban_count : d.ban_state !== f.ban)) return false;
+    if (f.ban && (f.ban === 'none' ? (d.ban_state === 'active' || d.ban_state === 'pending_verification' || ended.has(d.id)) : f.ban === 'due' ? !ended.has(d.id) : f.ban === 'ever' ? !d.ban_count : d.ban_state !== f.ban)) return false;
     if (f.dup && !dupCount(d)) return false;
     if (f.photo && (f.photo === 'yes' ? !d.photo_file_id : d.photo_file_id)) return false;
     if (f.staff && !staffTouchesDriver(d, f.staff)) return false;
@@ -180,7 +189,7 @@ function pageDrivers(cat) {
     ${optSel('status', f.status, [['active', 'Active'], ['inactive', 'Inactive'], ['none', 'Status not recorded']], 'Any status')}
     ${optSel('wa', f.wa, [['added', 'In WhatsApp group'], ['not', 'Not in WhatsApp group'], ['none', 'WhatsApp not recorded']], 'WhatsApp: any')}
     ${optSel('ver', f.ver, [['verified', 'Verified'], ['open', 'Pending / not recorded'], ['pending', 'Pending'], ['rejected', 'Rejected'], ['none', 'Not recorded']], 'Verification: any')}
-    ${optSel('ban', f.ban, [['active', 'Banned now'], ['pending_verification', 'Ban pending verification'], ['scheduled', 'Ban verified, starts later'], ['ever', 'Has any ban history'], ['none', 'Not banned']], 'Ban: any')}
+    ${optSel('ban', f.ban, [['active', 'Banned now'], ['due', 'Unban due (not unbanned yet)'], ['pending_verification', 'Ban pending verification'], ['scheduled', 'Ban verified, starts later'], ['ever', 'Has any ban history'], ['none', 'Not banned']], 'Ban: any')}
     ${optSel('dup', f.dup, [['1', 'Phone shared with another driver']], 'Duplicate phone: any')}
     ${optSel('photo', f.photo, [['yes', 'Has driver photo'], ['no', 'No driver photo']], 'Photo: any')}
     ${staffSelect('staff', f.staff, 'Any staff member')}

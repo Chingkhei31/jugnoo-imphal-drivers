@@ -7,7 +7,6 @@
 'use strict';
 
 const SESSION_KEY = 'jdms_session_v1';
-const SMALL_UPLOAD = 5 * 1024 * 1024; // larger files are sent in pieces
 const READ_ACTIONS = new Set(['ping', 'whoami', 'bootstrap', 'activity', 'driverExtras', 'joiningFiles', 'joiningExtras', 'banFiles', 'banEvidence',
   'allFiles', 'importBatches', 'importRows', 'fileData', 'fileChunk', 'thumbs', 'photoThumbs', 'driverPhotos', 'photosWithoutVersions', 'faceIndex', 'vehicleIndex', 'careData', 'careHistory', 'undoList', 'complaintDetail', 'complaintReport']);
 
@@ -21,6 +20,8 @@ const Session = {
     if (!t && window.DMSFaces) window.DMSFaces.forget(); // and nothing of photo search
     if (!t && window.DMSVehicles) window.DMSVehicles.forget();
     if (!t && typeof forgetCare === 'function') forgetCare(); // incidents and customer feedback
+    if (!t && typeof S !== 'undefined') { S.keys = {}; S.dashLog = null; }
+    if (!t) forgetFiles(); // opened photos and documents
   },
   tag() { return this.token ? this.token.slice(-16) : ''; } // which sign-in a saved copy belongs to
 };
@@ -63,24 +64,33 @@ async function api(action, args = {}) {
   apiInFlight++;
   try { return await apiCall(action, args); } finally { apiInFlight--; }
 }
+// how long to wait for an answer before saying so (a bad connection must never leave a form saying "Saving…" for ever)
+const SLOW_ACTIONS = new Set(['importSpreadsheet', 'moveJoined', 'undo', 'uploadFile', 'uploadChunk', 'uploadFinish', 'fileData', 'fileChunk']);
+const waitFor = (action) => (SLOW_ACTIONS.has(action) ? 330000 : READ_ACTIONS.has(action) ? 60000 : 100000);
+const noAnswer = (args) => (args && (args.new_id || args.base || args.client_key || args.upload_id)
+  ? 'No answer from the server, so it is not certain that this was saved. Check the internet connection and try again: it will not be saved twice.'
+  : 'No answer from the server, so it is not certain that this was saved. Check the internet connection and look at the record before you try again.');
+let onRepeat = null; // set by core.js: the server says an earlier try was already saved
 async function apiCall(action, args) {
   if (!CFG.apiUrl) throw new Error('This copy of the app is not connected to its Google backend yet (apiUrl in config.js).');
   const body = JSON.stringify({ action, args, token: Session.token });
-  let res;
+  let res, out;
   for (let attempt = 0; ; attempt++) {
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), waitFor(action));
     try {
-      res = await fetch(CFG.apiUrl, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body });
-      if (res.status >= 500 && READ_ACTIONS.has(action) && attempt < 2) { await sleep(700 * (attempt + 1)); continue; }
+      res = await fetch(CFG.apiUrl, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body, signal: stop.signal });
+      if (res.status >= 500 && READ_ACTIONS.has(action) && attempt < 2) { clearTimeout(timer); await sleep(700 * (attempt + 1)); continue; }
+      out = await res.text(); // the whole answer, inside the same time limit
       break;
     } catch (e) {
       // only repeat requests that do not change anything
-      if (!READ_ACTIONS.has(action) || attempt >= 2) throw new Error('Cannot reach the server. Check the internet connection and try again.');
+      if (!READ_ACTIONS.has(action)) throw new Error(navigator.onLine === false ? 'This device is offline. Nothing was sent. Connect to the internet and try again.' : noAnswer(args));
+      if (attempt >= 2) throw new Error('Cannot reach the server. Check the internet connection and try again.');
       await sleep(700 * (attempt + 1));
-    }
+    } finally { clearTimeout(timer); }
   }
   if (!res.ok) throw new Error(`The server answered with an error (${res.status}). Please try again.`);
-  let out;
-  try { out = await res.json(); } catch (e) { throw new Error('The server sent an unexpected answer. Please try again.'); }
+  try { out = JSON.parse(out); } catch (e) { throw new Error('The server sent an unexpected answer. Please try again.'); }
   if (!out.ok) {
     const err = new Error(out.error || 'Something went wrong.');
     err.code = out.code; err.info = out.info;
@@ -92,6 +102,7 @@ async function apiCall(action, args) {
   }
   if (out.sync && onSync) { try { onSync(out.sync); } catch (e) { console.error('sync', e); } }
   if (out.undo && onUndo) onUndo(action, out.undo);
+  if (out.data && out.data.repeated && onRepeat && !READ_ACTIONS.has(action) && !/^upload/.test(action)) await onRepeat();
   return out.data;
 }
 // lists can arrive as { __cols: [...], __rows: [[...]] } (a third of the size): back to records
@@ -152,10 +163,16 @@ async function makeThumb(file, max = 160) {
 
 // ---------------------------------------------------------------- read a file back from Drive (through the backend)
 const blobCache = new Map(); // file id (+ copy) -> object URL
+const BLOB_KEEP = 25; // opened files kept in memory, so going back to one is instant; the oldest is let go
+function keepBlob(key, url) {
+  blobCache.set(key, url);
+  for (const [k, u] of blobCache) { if (blobCache.size <= BLOB_KEEP) break; blobCache.delete(k); URL.revokeObjectURL(u); }
+}
+function forgetFiles() { blobCache.forEach((u) => URL.revokeObjectURL(u)); blobCache.clear(); thumbCache.clear(); }
 // version: 'original' (default), or 'optimised' / 'thumbnail' for driver and vehicle photos
 async function fileBlobUrl(f, onProgress, version = 'original') {
   const ck = version === 'original' ? f.id : f.id + ':' + version;
-  if (blobCache.has(ck)) return blobCache.get(ck);
+  if (blobCache.has(ck)) { const u = blobCache.get(ck); blobCache.delete(ck); blobCache.set(ck, u); return u; } // now the newest
   const info = await api('fileData', { file_id: f.id, version });
   let blob;
   if (!info.chunked) blob = new Blob([base64ToBytes(info.data)], { type: safeType(info.mime) });
@@ -169,7 +186,7 @@ async function fileBlobUrl(f, onProgress, version = 'original') {
     blob = new Blob(parts, { type: safeType(info.mime) });
   }
   const url = URL.createObjectURL(blob);
-  blobCache.set(ck, url);
+  keepBlob(ck, url);
   return url;
 }
 const thumbCache = new Map();

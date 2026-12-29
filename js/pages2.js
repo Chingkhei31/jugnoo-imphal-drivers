@@ -181,31 +181,6 @@ ACT['export-quality'] = (el) => {
     'no-ver': (d) => !d.verification_status, 'no-wa': (d) => !d.whatsapp_status, 'no-reg': (d) => !d.registration_date, 'ban-remark': (d) => /\bban/i.test(d.remarks || '') && !d.ban_count }[f.check];
   exportRows('Data check ' + f.check, DRIVER_EXPORT, S.drivers.filter(list), el.dataset.fmt);
 };
-// Photos uploaded before optimised copies existed: make the copies on this device (the originals are not touched)
-async function fillPhotoCopies() {
-  const box = $('#photo-copies'); if (!box) return;
-  let list;
-  try { list = await api('photosWithoutVersions'); } catch (e) { box.innerHTML = `<div class="err">${esc(errMsg(e))}</div>`; return; }
-  if (!box.isConnected) return;
-  const busy = new Set(UP.jobs.filter((j) => j.backfill && (j.running || j.stage === 'waiting')).map((j) => j.backfill.id));
-  const todo = list.filter((f) => !busy.has(f.id));
-  if (!list.length) { box.innerHTML = '<div class="muted small">Every driver and vehicle photo has its original, optimised copy and thumbnail.</div>'; return; }
-  box.innerHTML = `<p class="small" style="margin-top:0"><b>${plural(list.length, 'photo')}</b> uploaded earlier ${list.length === 1 ? 'has' : 'have'} only the original. This device can make the optimised copy and thumbnail for ${list.length === 1 ? 'it' : 'them'} and save them in the Optimised and Thumbnail folders. The originals stay exactly as they are.</p>
-    ${todo.length ? `<button type="button" class="btn primary sm" id="photo-copies-go">Create copies for ${plural(todo.length, 'photo')}</button>` : '<div class="small muted">Already in progress in the Uploads panel.</div>'}`;
-  const go = $('#photo-copies-go');
-  if (go) go.onclick = () => {
-    go.disabled = true;
-    queueUploads(todo.map((f) => ({ backfill: f, label: (f.doc_type === PHOTO_SLOT.driver ? 'Driver photo' : 'Vehicle photo') + ' · ' + ((S.byId.get(f.driver_id) || {}).full_name || '') })), {
-      onSettled: (okN, failN) => {
-        if (okN) toast(`Optimised copies created for ${plural(okN, 'older photo')}.`, 'ok');
-        if (failN) toast(`${plural(failN, 'photo')} could not get copies. See Uploads at the bottom of the screen.`, 'err');
-        if (S.page === 'quality') fillPhotoCopies();
-      }
-    });
-    box.innerHTML = '<div class="small muted">Started. Progress is shown in the Uploads panel; you can keep working.</div>';
-  };
-}
-
 async function afterQuality() {
   const inp = $('#imp-file');
   if (inp) {
