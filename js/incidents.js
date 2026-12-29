@@ -46,8 +46,9 @@ const who2 = (name, sub) => `<b>${esc(name || '') || '<span class="muted">Not re
 const kvHTML = (pairs) => `<dl class="kv">${pairs.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd class="v" style="margin:0;white-space:pre-wrap">${v || '<span class="muted">—</span>'}</dd></div>`).join('')}</dl>`;
 
 // ---------------------------------------------------------------- loading
+const RC_KEYS = ['cases', 'case_links', 'case_remarks', 'case_warnings', 'case_notes']; // reckless.js
 const CARE = { at: 0, loading: null, more: false, all: false, err: '' };
-function forgetCare() { S.incidents = null; S.feedback = null; S.complaints = null; cmpDetail.clear(); Object.assign(CARE, { at: 0, loading: null, more: false, all: false, err: '', key: null }); }
+function forgetCare() { S.incidents = null; S.feedback = null; S.complaints = null; RC_KEYS.forEach((k) => { S[k] = null; }); rcMemo = null; rcDetail.clear(); Object.assign(RC_IMP, { rows: null, result: null, file: '' }); cmpDetail.clear(); Object.assign(CARE, { at: 0, loading: null, more: false, all: false, err: '', key: null }); }
 function loadCare(force) {
   if (CARE.loading) return CARE.loading;
   if (S.incidents && !force && Date.now() - CARE.at < 60000) return Promise.resolve();
@@ -56,20 +57,21 @@ function loadCare(force) {
     if (!S.me || Session.token !== tk) return;
     if (d.same) { CARE.at = Date.now(); CARE.err = ''; return; } // nothing changed since the last time
     CARE.key = d.key || null;
-    ['incidents', 'feedback', 'complaints'].forEach((k) => putList(k, unpackRows(d[k]) || [], d.t || 0));
+    ['incidents', 'feedback', 'complaints'].concat(RC_KEYS).forEach((k) => putList(k, unpackRows(d[k]) || [], d.t || 0));
     CARE.at = (S.syncSeq || 0) === seq ? Date.now() : 0; // something was saved meanwhile: read once more
     CARE.more = !!d.more; CARE.err = '';
   }).catch((e) => { CARE.err = errMsg(e); }).finally(() => { if (CARE.loading === run) CARE.loading = null; careDrawn(); });
   CARE.loading = run;
   return run;
 }
-const CARE_PAGES = ['incidents', 'incident', 'feedback', 'complaints', 'customer-complaints', 'driver-complaints', 'complaint-reports', 'complaint', 'customer'];
+const CARE_PAGES = ['incidents', 'incident', 'feedback', 'complaints', 'customer-complaints', 'driver-complaints', 'complaint-reports', 'complaint', 'customer',
+  'case', 'reckless', 'reckless-drivers', 'reckless-cases', 'reckless-warnings', 'reckless-bans', 'reckless-repeat', 'reckless-reports'];
 // after new data: refresh what is on screen without disturbing an open form
 function careDrawn() {
   if (!S.me) return;
-  ['incidents', 'feedback', 'customer-complaints', 'driver-complaints'].forEach((r) => { const a = $(`.nav a[href="#/${r}"]`), n = NAV.find((x) => x.r === r), c = n && n.count(); if (!a) return; $('.cnt', a)?.remove(); if (c) a.insertAdjacentHTML('beforeend', `<span class="cnt alert">${num(c)}</span>`); });
+  ['incidents', 'feedback', 'customer-complaints', 'driver-complaints', 'reckless-cases'].forEach((r) => { const a = $(`.nav a[href="#/${r}"]`), n = NAV.find((x) => x.r === r), c = n && n.count(); if (!a) return; $('.cnt', a)?.remove(); if (c) a.insertAdjacentHTML('beforeend', `<span class="cnt alert">${num(c)}</span>`); });
   if (S.page === 'dashboard') { const el = $('#dash-care'); if (el) el.innerHTML = careGroups(F('dashboard')); }
-  if (S.page === 'driver') { const el = $('#pro-care'), d = S.byId.get(S.profileId); if (el && d) el.innerHTML = careOfDriver(d); const cx = $('#pro-cmp'); if (cx && d) cx.innerHTML = cmpOfDriver(d); }
+  if (S.page === 'driver') { const el = $('#pro-care'), d = S.byId.get(S.profileId); if (el && d) el.innerHTML = careOfDriver(d); const cx = $('#pro-cmp'); if (cx && d) cx.innerHTML = cmpOfDriver(d); const rx = $('#pro-rc'); if (rx && d) rx.innerHTML = rcOfDriver(d); }
   if (CARE_PAGES.includes(S.page) && !modalStack.length) render();
 }
 // called after every screen: the first time in the background, later only on the pages that show these records
@@ -187,6 +189,7 @@ function pageIncident(id) {
   <div class="card"><div class="card-b" id="inc-actions"><div class="muted small">Loading…</div></div></div>
   <div class="sec-title"><h2>Customer feedback calls (${fbs.length})</h2>${closed ? '' : `<button class="btn sm" data-act="inc-feedback" data-id="${id}">${ICON.plus} Add feedback call</button>`}</div>
   ${fbs.length ? fbs.map(fbCard).join('') : '<div class="note">No feedback call linked to this incident yet.</div>'}
+  ${rcInRecord('ride', i)}
   ${near.length ? `<div class="sec-title"><h2>Other incidents of this driver or customer (${near.length})</h2></div>${careMini(near)}` : ''}
   <details class="card" style="margin-top:18px"><summary class="card-h" style="cursor:pointer"><h2>Change history</h2><span class="small muted">Show / hide</span></summary><div class="card-b" id="inc-log"></div></details>`;
 }

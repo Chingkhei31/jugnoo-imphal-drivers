@@ -2,7 +2,7 @@
 'use strict';
 
 // ---------------------------------------------------------------- routing
-const ID_PAGES = ['driver', 'incident', 'complaint', 'customer'];
+const ID_PAGES = ['driver', 'incident', 'complaint', 'customer', 'case'];
 function parseRoute() {
   const h = location.hash.replace(/^#\/?/, '');
   const [path, qs] = h.split('?');
@@ -29,6 +29,14 @@ const NAV = [
   { r: 'customer-complaints', label: 'Customer Complaints', icon: 'flag', count: () => cmpOpenN('customer'), alert: true, on: (r) => r.name === 'complaint' && (cmpById(r.id) || {}).kind === 'customer' },
   { r: 'driver-complaints', label: 'Driver Complaints', icon: 'flag', count: () => cmpOpenN('driver'), alert: true, on: (r) => r.name === 'complaint' && (cmpById(r.id) || {}).kind === 'driver' },
   { r: 'complaint-reports', label: 'Complaint Reports', icon: 'chart' },
+  { sec: 'Reckless & Irregular Drivers' },
+  { r: 'reckless', label: 'Overview', icon: 'shield' },
+  { r: 'reckless-drivers', label: 'All Recorded Drivers', icon: 'users', on: (r) => r.name === 'reckless-import' },
+  { r: 'reckless-cases', label: 'Incident Records', icon: 'alert', count: () => rcOpenN(), alert: true, on: (r) => r.name === 'case' },
+  { r: 'reckless-warnings', label: 'Warning History', icon: 'flag' },
+  { r: 'reckless-bans', label: 'Ban & Unban History', icon: 'ban' },
+  { r: 'reckless-repeat', label: 'Repeat Offenders', icon: 'log' },
+  { r: 'reckless-reports', label: 'Reports', icon: 'chart' },
   { sec: 'Bans' },
   { r: 'bans', label: 'Ban management', icon: 'ban', count: () => S.bans.filter((b) => b.effective_status === 'pending_verification' || b.unban_due).length, alert: true },
   { r: 'unbans', label: 'Unban', icon: 'unban', count: () => S.unbans.filter((u) => u.approval_status === 'pending').length, alert: true },
@@ -54,7 +62,7 @@ function shell(inner) {
     <div class="main">
       <header class="top"><button class="btn menu-btn" data-act="menu" aria-label="Menu">${ICON.menu}</button>
         ${navAt > 0 || S.page !== 'dashboard' ? `<button type="button" class="btn back-btn" data-act="go-back" title="Go back to the page before" aria-label="Back">${ICON.back}<span>Back</span></button>` : ''}
-        <div class="search" role="search">${ICON.search}<input id="gsearch" type="search" placeholder="Search any driver: name, Driver ID, mobile or vehicle number" autocomplete="off" aria-label="Search drivers"><div class="search-drop hidden" id="gdrop"></div></div>
+        <div class="search" role="search">${ICON.search}<input id="gsearch" type="search" placeholder="Search driver, Driver ID, phone, vehicle no., RC / CC / INC number or ride ID" autocomplete="off" aria-label="Search drivers"><div class="search-drop hidden" id="gdrop"></div></div>
         <div class="top-right"><button type="button" class="btn sm undo-btn" data-act="undo-list" title="See recent changes and undo a mistake">${ICON.undo}<span>Undo</span></button>${S.refreshing ? '<span class="upd-pill" id="upd-pill">Updating…</span>' : ''}<span class="small muted who-name">${esc(S.me.full_name)} · ${esc(ROLE[S.me.role])}</span></div></header>
       ${dueStrip()}<main class="content" id="page">${inner}</main>
     </div></div>`;
@@ -81,6 +89,8 @@ const PAGES = {
   incidents: { html: pageIncidents }, incident: { html: () => pageIncident(S.route.id), after: afterIncident }, feedback: { html: pageFeedback },
   complaints: { html: pageComplaints }, 'customer-complaints': { html: pageComplaints }, 'driver-complaints': { html: pageComplaints }, 'complaint-reports': { html: pageComplaintReports },
   complaint: { html: () => pageComplaint(S.route.id), after: afterComplaint }, customer: { html: () => pageCustomer(S.route.id) },
+  reckless: { html: pageReckless }, 'reckless-drivers': { html: pageRecklessDrivers }, 'reckless-cases': { html: pageRecklessCases }, 'reckless-warnings': { html: pageRecklessWarnings }, 'reckless-bans': { html: pageRecklessBans },
+  'reckless-repeat': { html: pageRecklessRepeat }, 'reckless-reports': { html: pageRecklessReports }, 'reckless-import': { html: pageRecklessImport, after: afterRecklessImport }, case: { html: () => pageCase(S.route.id), after: afterCase },
   'photo-search': { html: () => PHOTO_PAGE.html(), after: () => PHOTO_PAGE.after() },
   'vehicle-search': { html: () => VEHICLE_PAGE.html(), after: () => VEHICLE_PAGE.after() }
 };
@@ -119,6 +129,8 @@ function parentPage() {
   if (r.name === 'incident') return '#/incidents';
   if (r.name === 'complaint') return c ? `#/${c.kind}-complaints` : '#/complaints';
   if (r.name === 'customer') return '#/customer-complaints';
+  if (r.name === 'case') return '#/reckless-cases';
+  if (r.name === 'reckless-import') return '#/reckless-drivers';
   return '#/dashboard';
 }
 ACT['go-back'] = () => { if (navAt > 0) history.back(); else { navAt = -1; location.replace(parentPage()); } };
@@ -168,11 +180,12 @@ function bindSearch() {
     if (!q) { drop.classList.add('hidden'); return; }
     const d = driverMatches(q, 8);
     const j = driverMatches(q, 5, S.joining.filter((x) => !x.converted_driver_id).map((x) => Object.assign({}, x, { _j: true, mobile_digits: x.mobile_digits })));
-    hits = d.map((x) => ({ href: '#/driver/' + x.id, html: `<div class="avatar" style="width:32px;height:32px;font-size:12px;border-radius:8px">${esc(initials(x.full_name))}</div><div class="who"><b>${esc(x.full_name)}</b><small>${esc(x.driver_uid || 'no ID')} · ${esc(x.mobile || '')} · ${esc(catNames(x))}</small></div>${driverBanBadge(x) || statusPill(x.status)}` }))
+    const rec = recordHits(q);
+    hits = rec.concat(d.map((x) => ({ href: '#/driver/' + x.id, html: `<div class="avatar" style="width:32px;height:32px;font-size:12px;border-radius:8px">${esc(initials(x.full_name))}</div><div class="who"><b>${esc(x.full_name)}</b><small>${esc(x.driver_uid || 'no ID')} · ${esc(x.mobile || '')} · ${esc(catNames(x))}</small></div>${driverBanBadge(x) || statusPill(x.status)}` })))
       .concat(j.map((x) => ({ joining: x.id, html: `<div class="avatar" style="width:32px;height:32px;font-size:12px;border-radius:8px;background:var(--blue-bg);color:var(--blue)">${esc(initials(x.full_name))}</div><div class="who"><b>${esc(x.full_name)}</b><small>Registration · ${esc(x.mobile || '')}${x.category ? ' · ' + esc(CAT[x.category]) : ''}</small></div>${joinPill(x.joining_status)}` })));
     hl = 0;
-    drop.innerHTML = hits.length ? `${d.length ? '<div class="grp">REGISTERED DRIVERS</div>' : ''}${hits.map((h, i) => (i === d.length && j.length ? '<div class="grp">REGISTRATIONS</div>' : '') + `<button type="button" data-i="${i}" class="${i === hl ? 'hl' : ''}">${h.html}</button>`).join('')}`
-      : '<div class="empty" style="padding:16px">No driver or registration found.</div>';
+    drop.innerHTML = hits.length ? `${hits.map((h, i) => (i === 0 && rec.length ? '<div class="grp">RECORDS</div>' : i === rec.length && d.length ? '<div class="grp">REGISTERED DRIVERS</div>' : i === rec.length + d.length && j.length ? '<div class="grp">REGISTRATIONS</div>' : '') + `<button type="button" data-i="${i}" class="${i === hl ? 'hl' : ''}">${h.html}</button>`).join('')}`
+      : '<div class="empty" style="padding:16px">No driver, registration or record found.</div>';
     drop.classList.remove('hidden');
   };
   const open = (i) => { const h = hits[i]; if (!h) return; drop.classList.add('hidden'); inp.value = ''; if (h.href) location.hash = h.href; else joiningDetail(S.joining.find((x) => x.id === h.joining)); };
@@ -276,7 +289,7 @@ async function refreshInBackground() {
 // ---------------------------------------------------------------- automatic updates
 // The version of this copy of the app. When a new version is published, change it here,
 // in version.json and in every ?v= in index.html, all to the same value.
-const APP_VERSION = '2026-12-29.4';
+const APP_VERSION = '2026-12-30.1';
 const UPDATE_KEY = 'jdms_update_try';
 let updateTimer = null;
 let updateNoted = false;

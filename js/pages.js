@@ -249,7 +249,7 @@ function pageProfile(id) {
       ${isAdmin() ? '<button class="btn ghost" data-act="del-driver" title="Delete driver">Delete</button>' : ''}</div></div>
   ${banner}
   ${dupCount(d) ? `<div class="banner amber">This phone number is also used by ${S.drivers.filter((x) => x.id !== d.id && x.mobile_digits === d.mobile_digits).map((x) => `<a href="#/driver/${x.id}"><b>${esc(x.full_name)}</b>${x.driver_uid ? ' (' + esc(x.driver_uid) + ')' : ''}</a>`).join(', ')}. Check whether it is the same person.</div>` : ''}
-  <nav class="jump" aria-label="Sections of this profile">${[['photos', 'Photos'], ['details', 'Details'], ['cats', 'Categories'], ['docs', 'Documents'], ['bans', `Bans (${bans.length})`], ['visits', `Office visits (${joins.length})`], ['care', 'Incidents & feedback'], ['activity', 'Activity']].map(([k, l]) => `<button type="button" data-act="jump" data-to="sec-${k}">${esc(l)}</button>`).join('')}</nav>
+  <nav class="jump" aria-label="Sections of this profile">${[['photos', 'Photos'], ['details', 'Details'], ['cats', 'Categories'], ['docs', 'Documents'], ['bans', `Bans (${bans.length})`], ['visits', `Office visits (${joins.length})`], ['care', 'Incidents & feedback'], ['rc', 'Reckless & irregular'], ['activity', 'Activity']].map(([k, l]) => `<button type="button" data-act="jump" data-to="sec-${k}">${esc(l)}</button>`).join('')}</nav>
   <div class="card photos-card" id="sec-photos"><div class="card-h"><h2>Photos</h2><span class="small muted">Stored in Google Drive · only signed-in staff can see them</span></div>
     <div class="card-b photo-row">
       <div class="photo-slot"><div class="lbl">Driver photo</div>${photoBox(d, 'driver', 'lg')}
@@ -312,6 +312,8 @@ function pageProfile(id) {
   <div id="pro-cmp">${cmpOfDriver(d)}</div>
   <div class="sec-title" id="sec-care"><h2>Ride incidents and customer feedback</h2></div>
   <div id="pro-care">${careOfDriver(d)}</div>
+  <div class="sec-title" id="sec-rc"><h2>Reckless & Irregular Driver History</h2><span class="actions">${rcProfileBtns(id)}</span></div>
+  <div id="pro-rc">${rcOfDriver(d)}</div>
   <div class="sec-title" id="sec-activity"><h2>Staff activity history</h2></div>
   <div class="card"><div class="card-b" id="pro-activity"><div class="muted small">Loading…</div></div></div>
   <div id="pro-raw"></div>`;
@@ -335,6 +337,7 @@ function banCard(b, unb) {
 }
 async function afterProfile() {
   const id = S.profileId;
+  if (S.route.q.to === 'rc' && S.rcJump !== location.hash + navAt) { S.rcJump = location.hash + navAt; const t = $('#sec-rc'); if (t) t.scrollIntoView({ block: 'start' }); } // opened from the reckless / irregular lists
   thumbsOnScreen();
   let ex;
   try { ex = await api('driverExtras', { driver_id: id }); } catch (e) {

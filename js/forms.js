@@ -298,7 +298,7 @@ function rawDetails(od) {
 }
 
 // ---------------------------------------------------------------- bans
-function banForm(driver) {
+function banForm(driver, onSaved) { // onSaved(ban): e.g. link it to a driver case
   let chosen = driver || null;
   const newId = uid(), files = []; // {file, type, url}
   const body = `<form class="form" novalidate>
@@ -379,6 +379,7 @@ function banForm(driver) {
       reason_category: fd.reason_category, reason: fd.reason.trim(), details: (fd.details || '').trim() || null,
       no_evidence_note: fd.no_evidence ? ((fd.no_evidence_note || '').trim() || 'Evidence not available') : null
     });
+    if (onSaved) await onSaved(ban);
     await reloadBans();
     if (files.length) {
       uploadEvidence(ban, files, null);
