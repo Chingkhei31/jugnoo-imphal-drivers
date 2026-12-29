@@ -598,3 +598,186 @@ ACT['rc-from-cmp'] = async (el) => {
 ACT['rc-cmp-link'] = (el) => { const k = cmpById(el.dataset.id); if (k) linkToCase(k); };
 function linkToCase(k) {
   const had = new Set(rcOfTarget('complaint', k.id).map((c) => c.id)), mine = k.kind === 'customer' && k.driver_id;
+  tickBox({ title: `Link ${cmpNo(k)} to a case`, intro: '<div class="note">The complaint itself is not changed.</div>', placeholder: 'RC number, driver name, Driver ID or phone', ok: 'Link', items: (q) => rcFilterCases({ tab: 'all', q }).filter((c) => !mine || c.driver_id === k.driver_id).map((c) => ({ id: c.id, off: had.has(c.id) ? 'Already linked' : '', html: `<b class="mono">${rcNo(c)}</b> ${mpill(RC_STATUS, c.status)} <b>${esc(rcViol(c))}</b> · ${esc(fmtDate(c.incident_date) || 'no date')}<small>${esc(drvNow(c).full_name)}</small><small class="clamp">${esc(c.description)}</small>` })),
+    run: async (ids) => { for (const id of ids) await api('linkCase', { case_id: id, links: [{ kind: 'complaint', target_id: k.id }] }); toast(`${cmpNo(k)} linked.`, 'ok'); render(); } });
+}
+// shown inside a complaint and a ride incident
+function rcInRecord(kind, x) {
+  if (!S.cases) return '';
+  const C = rcOfTarget(kind, x.id), drv = kind === 'ride' ? (x.driver_id && S.byId.get(x.driver_id)) || S.drivers.find((d) => d.driver_uid && d.driver_uid === x.driver_uid) : null, live = !x.removed_at;
+  const btns = kind === 'complaint' ? (isAdmin() && live ? `<button class="btn sm" data-act="rc-from-cmp" data-id="${x.id}">${ICON.plus} Create Reckless / Irregular Driver Case</button>${rcAll().length ? `<button class="btn sm" data-act="rc-cmp-link" data-id="${x.id}">Link to an existing case</button>` : ''}` : '')
+    : drv ? `<button class="btn sm" data-act="rc-from-ride" data-id="${x.id}">${ICON.plus} Create driver case</button><button class="btn sm" data-act="rc-rides" data-driver="${drv.id}">Ride history of this driver</button>` : '';
+  if (!C.length && !btns) return '';
+  return `<div class="sec-title"><h2>Reckless / irregular driver case</h2><span class="actions">${btns}</span></div>${C.length ? C.map((c) => `<a class="card rc-ref" href="#/case/${c.id}"><span><b class="mono">${rcNo(c)}</b> ${esc(rcViol(c))}<small class="muted">${esc(drvNow(c).full_name)} · ${esc(fmtDate(c.incident_date) || 'date not known')}</small></span><span>${mpill(RC_STATUS, c.status)} ${rcVerPill(c)}</span></a>`).join('') : `<div class="note">Not linked to a case.</div>`}`;
+}
+
+// ---------------------------------------------------------------- removing a case
+ACT['rc-remove'] = (el) => {
+  const c = rcById(el.dataset.id); if (!c) return;
+  const m = openModal({ title: 'Remove ' + rcNo(c) + '?', body: `<form class="form" novalidate><div class="full note">Nothing is deleted. The case moves to <b>Removed</b> with its links, warnings and evidence, and you can bring it back. If the report is not true, use the status <b>Dismissed / False Report</b> instead.</div>${field('Why is it removed?', '<textarea name="reason" required maxlength="500" placeholder="e.g. Entered twice by mistake"></textarea>', { full: true, req: true })}</form>`, footer: '<button class="btn" data-close>Cancel</button><button class="btn danger" data-submit>Remove case</button>' });
+  bindForm(m, async (fd) => { await api('removeCase', { id: c.id, reason: fd.reason }); toast(`${rcNo(c)} moved to Removed.`, 'ok'); location.hash = '#/reckless-cases?tab=all'; });
+};
+ACT['rc-restore'] = (el) => withBusy(el, 'Wait…', async () => { try { await api('removeCase', { id: el.dataset.id, restore: true }); toast('Case brought back.', 'ok'); } catch (e) { toast(errMsg(e), 'err'); } }).then(() => render());
+
+// ---------------------------------------------------------------- on the driver profile: totals and everything in order of time
+function rcOfDriver(d) {
+  if (!S.cases) return '<div class="note">Loading…</div>';
+  const r = rcRowOf(d) || { cases: [], warnings: [], withdrawn: [], notes: [], reported: 0, verified: 0, dismissed: 0, cc: 0, dc: 0, latest: '', obs: 0 }, M = rcModel(), bans = S.bans.filter((b) => b.driver_id === d.id), unb = S.unbans.filter((u) => u.driver_id === d.id && u.approval_status === 'approved'), T = [];
+  const add = (date, tag, col, text, body, attr, at) => T.push({ date: date || '', at: tsOf(at), tag, col, text, body, attr }); // at: order within one day
+  const linkOf = (id) => rcOfTarget('complaint', id).map(rcNo).join(', '), dcs = new Set();
+  cmpAll().filter((c) => c.kind === 'customer' && c.driver_id === d.id).forEach((c) => { const l = linkOf(c.id); add(c.complaint_date, 'Customer complaint', 'purple', `${cmpNo(c)} · ${cmpCat(c)} · ${lab(CMP_STATUS, c.status)}`, c.description + (l ? `\nLinked to ${l}` : '\nNot linked to a case'), `data-act="go" data-href="#/complaint/${c.id}"`, c.created_at); });
+  r.cases.forEach((c) => {
+    add(c.incident_date || '', c.violation_group === 'reckless' ? 'Reckless driving' : 'Irregular activity', c.violation_group === 'reckless' ? 'red' : 'amber', `${rcNo(c)} · ${rcViol(c)} · ${lab(RC_STATUS, c.status)}${rcVerified(c) ? '' : ' (not verified)'}`, c.description + (c.admin_remarks ? '\nAdmin remarks: ' + c.admin_remarks : ''), `data-act="go" data-href="#/case/${c.id}"`, c.created_at);
+    (M.links.get(c.id) || []).forEach((l) => { const k = l.kind === 'complaint' && M.cmp.get(l.target_id); if (k && k.kind === 'driver' && !dcs.has(k.id)) { dcs.add(k.id); add(k.complaint_date, 'Driver complaint', 'blue', `${cmpNo(k)} · ${cmpCat(k)} · ${lab(CMP_STATUS, k.status)}`, k.description + `\nLinked to ${linkOf(k.id)}`, `data-act="go" data-href="#/complaint/${k.id}"`, k.created_at); } });
+    (S.case_remarks || []).filter((x) => x.case_id === c.id).forEach((x) => add(dateOfTs(x.created_at), x.action_taken ? 'Action taken' : 'Admin remark', 'outline', `${rcNo(c)} · ${x.created_by_name || ''}`, [x.action_taken, x.remark].filter(Boolean).join('\n'), `data-act="go" data-href="#/case/${c.id}"`, x.created_at));
+  });
+  r.warnings.concat(r.withdrawn).forEach((w) => add(w.warning_date, w.removed_at ? 'Warning (withdrawn)' : 'Warning', w.removed_at ? 'outline' : 'red', `${wNo(w)} · ${lab(RC_WARN, w.level)} · by ${w.issued_by_name || ''}`, w.reason, `data-act="rc-warn-open" data-id="${w.id}"`, w.created_at));
+  bans.forEach((b) => add(b.ban_date, 'Ban', 'solid-red', `Ban #${b.ban_no} · ${b.duration_label} · ${BAN[b.effective_status][0]}`, `${b.reason_category}: ${b.reason}`, `data-act="ban" data-id="${b.id}"`, b.created_at));
+  unb.forEach((u) => add(u.unban_date, 'Unban', 'green', `Ban #${u.ban_no} · by ${u.approved_by_name || u.requested_by_name || ''}`, u.reason, `data-act="ban" data-id="${u.ban_id}"`, u.created_at));
+  r.notes.forEach((n) => add('', 'Old remark', 'grey', 'From the old spreadsheet, date not known' + (n.violation ? ' · ' + RC_LABEL[n.violation] : '') + (n.reviewed_at ? '' : ' · to review'), n.remarks || '(no remark)', `data-act="rc-note" data-id="${n.id}"`));
+  T.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.at - a.at));
+  const more = T.length > 15 && !S.ui['rcAll' + d.id], tile = (l, n) => `<div><b>${num(n)}</b> ${l}</div>`;
+  return `<div class="rc-counts">${[['reported', r.reported], ['verified', r.verified], ['dismissed', r.dismissed], ['customer complaints linked', r.cc], ['driver complaints linked', r.dc], ['warnings', r.warnings.length], ['bans', bans.length], ['unbans', unb.length]].map(([l, n]) => tile(l, n)).join('')}</div>
+  <div class="badges" style="margin:0 0 12px">${accPill(accOf(d))} ${r.verified >= RC_REPEAT ? pill('Repeat offender', 'red') : ''} ${r.obs ? pill('Under observation', 'dark') : ''} ${r.latest ? pill('Latest incident ' + fmtDate(r.latest), 'outline') : ''}</div>
+  ${T.length ? `<div class="card"><div class="card-b"><ul class="timeline rc-tl">${(more ? T.slice(0, 15) : T).map((t) => `<li class="click" ${t.attr}><span class="when">${esc(fmtDate(t.date) || 'No date')}</span><div>${pill(t.tag, t.col)} <b>${esc(t.text)}</b><div class="small act-text">${esc((t.body || '').slice(0, 600))}</div></div></li>`).join('')}</ul>${more ? `<button type="button" class="btn sm" data-act="rc-more" data-id="${d.id}">Show all ${T.length}</button>` : ''}</div></div>` : '<div class="note">Nothing recorded for this driver.</div>'}`;
+}
+ACT['rc-more'] = (el) => { S.ui['rcAll' + el.dataset.id] = { page: 0 }; const x = $('#pro-rc'); if (x) x.innerHTML = rcOfDriver(S.byId.get(el.dataset.id)); };
+const rcProfileBtns = (id) => `<button class="btn sm" data-act="rc-new" data-driver="${id}">${ICON.plus} New incident</button><button class="btn sm" data-act="rc-rides" data-driver="${id}">Ride history</button>${isAdmin() ? `<button class="btn sm" data-act="rc-warn" data-driver="${id}">Record warning</button>` : ''}`;
+
+// ---------------------------------------------------------------- an old remark of the spreadsheet
+ACT['rc-note'] = (el) => {
+  const n = (S.case_notes || []).find((x) => x.id === el.dataset.id); if (!n) return;
+  let d = rcModel().noteDriver(n); const c = n.case_id && rcById(n.case_id), canPick = !n.driver_id && !c;
+  const m = openModal({ title: 'Old remark from the spreadsheet', wide: true, body: `<form class="form" novalidate><div class="full">${kvHTML([['Name', esc(n.sheet_name)], ['Taxi', esc(n.sheet_taxi)], ['ID', esc(n.sheet_uid)], ['4N No.', esc(n.sheet_mobile)], ['From', esc([n.file_name, n.sheet_tab, n.row_number && 'row ' + n.row_number].filter(Boolean).join(' · '))], ['Case', c ? `<a href="#/case/${c.id}" data-close>${rcNo(c)}</a>` : '']])}</div>
+    <div class="full"><div class="small muted">Original remark, exactly as in the sheet</div><blockquote class="push rc-orig">${esc(n.remarks || '(empty)')}</blockquote>${noteBan(n) ? '<div class="small muted">It mentions a ban or unban. The date and the person are not known, so it is kept only as history.</div>' : ''}</div>
+    <div class="f full"><span class="lab">Driver in the Driver Database</span><div data-drv></div></div>
+    ${field('What kind of violation is it?', violSelect(n.violation), { hint: 'Only sorts the old remark. It is not counted as a violation.' })}
+    ${field('Your comment', `<textarea name="review_note" maxlength="4000" rows="2">${val(n.review_note)}</textarea>`)}
+    ${n.reviewed_at ? `<div class="full small muted">Reviewed by ${esc(n.reviewed_by_name || '')} · ${esc(fmtDateTime(n.reviewed_at))}</div>` : ''}</form>`, footer: `<button class="btn" data-close>Close</button>${c ? '' : '<button class="btn" type="button" data-case>Create a case from it</button>'}<button class="btn primary" data-submit>Save as reviewed</button>` });
+  const box = m.el.querySelector('[data-drv]');
+  const draw = () => { if (d) { box.innerHTML = driverCard(d, canPick) + (n.driver_id ? '' : '<div class="small muted" style="margin-top:6px">Linked when you save.</div>'); const b = box.querySelector('[data-change]'); if (b) b.onclick = () => { d = null; draw(); }; } else { box.innerHTML = '<div data-p></div><div class="small muted" style="margin-top:6px">Not found by Driver ID. Choose the driver if you know who it is, or leave it empty.</div>'; mountPicker(box.querySelector('[data-p]'), (x) => { d = x; draw(); }); } };
+  draw();
+  const row = (fd) => { const r = Object.assign({ violation: fd.violation || null, review_note: (fd.review_note || '').trim() || null }, canPick ? { driver_id: d ? d.id : null } : {}); return r; };
+  bindForm(m, async (fd) => { const r = await saveEdit('reviewCaseNote', { id: n.id, row: Object.assign(row(fd), { reviewed: true }) }, Object.assign({}, n, { reviewed: null })); if (!r) return false; toast('Old remark reviewed.', 'ok'); render(); });
+  const b = m.el.querySelector('[data-case]');
+  if (b) b.onclick = () => { if (!d) return toast('Choose the driver first. A case needs a driver of the Driver Database.', 'err'); const f = m.el.querySelector('form'); m.close(); rcForm(null, { driver_id: d.id, lock: true, origin: 'note', note_id: n.id, violation: f.violation.value, description: n.remarks || '', admin_remarks: f.review_note.value }); };
+};
+
+// ---------------------------------------------------------------- import of the old spreadsheet
+const RC_IMP_COLS = { name: /^(driver'?s?\s*)?name/i, taxi: /taxi|categor|vehicle/i, uid: /^(driver\s*)?(id|uid)\b/i, mobile: /4n|phone|mobile|contact|^ph/i, remarks: /remark|note|comment/i };
+async function readOldSheet(file) {
+  await loadXLSX();
+  const csv = /\.csv$/i.test(file.name), wb = csv ? XLSX.read(new TextDecoder('utf-8').decode(await file.arrayBuffer()).replace(/^\ufeff/, ''), { type: 'string', raw: true }) : XLSX.read(await file.arrayBuffer(), { type: 'array' });
+  const text = (c) => (!c || c.v == null ? '' : c.t === 'n' ? (Number.isInteger(c.v) ? String(c.v) : c.w || String(c.v)) : c.t === 'd' ? c.w || String(c.v) : String(c.v)), rows = [];
+  let blank = 0;
+  wb.SheetNames.forEach((tab) => {
+    const ws = wb.Sheets[tab]; if (!ws || !ws['!ref']) return;
+    const g = XLSX.utils.decode_range(ws['!ref']), at = (r, c) => text(ws[XLSX.utils.encode_cell({ r, c })]);
+    let head = -1, map = null;
+    for (let r = g.s.r; r <= Math.min(g.e.r, g.s.r + 20) && head < 0; r++) {
+      const m = {};
+      for (let c = g.s.c; c <= g.e.c; c++) { const t = at(r, c).trim(); if (t) Object.entries(RC_IMP_COLS).some(([k, re]) => { if (m[k] === undefined && re.test(t)) { m[k] = c; return true; } return false; }); }
+      if (m.name !== undefined && Object.keys(m).length >= 3) { head = r; map = m; }
+    }
+    if (head < 0) return;
+    for (let r = head + 1; r <= g.e.r; r++) {
+      const x = { tab, row: r + 1 }; Object.keys(RC_IMP_COLS).forEach((k) => { x[k] = map[k] === undefined ? '' : at(r, map[k]); });
+      // the columns right of the list that have no heading (the old sheet has none above the remarks, and a date beside some): kept with the remark, nothing is dropped
+      const extra = []; for (let c = Math.max(...Object.values(map)) + 1; c <= g.e.c; c++) if (!at(head, c).trim() && at(r, c).trim()) extra.push(at(r, c));
+      if (extra.length) x.remarks = [x.remarks].filter((t) => t.trim()).concat(extra).join('\n');
+      if (!(x.name + x.uid + x.mobile + x.remarks + x.taxi).trim()) { blank++; continue; }
+      rows.push(x);
+    }
+  });
+  if (!rows.length) throw new Error('No list was found. The sheet needs a heading row with NAME, TAXI, ID, 4N NO. and Remarks.');
+  return { rows, blank };
+}
+const RC_IMP = { file: '', rows: null, on: new Set(), blank: 0, result: null, batch: '', err: '' };
+function rcCheckRows(rows) {
+  const uids = new Map(S.drivers.filter((d) => d.driver_uid).map((d) => [d.driver_uid.trim().toLowerCase(), d])), k = (n) => JSON.stringify([n.sheet_name, n.sheet_taxi, n.sheet_uid, n.sheet_mobile, n.remarks].map((v) => v || '')), have = new Set((S.case_notes || []).map(k)), seen = new Set();
+  rows.forEach((x, i) => {
+    x.i = i; x.d = (x.uid.trim() && uids.get(x.uid.trim().toLowerCase())) || null; x.warn = [];
+    const key = k({ sheet_name: x.name, sheet_taxi: x.taxi, sheet_uid: x.uid, sheet_mobile: x.mobile, remarks: x.remarks });
+    x.had = have.has(key) ? 'Already imported' : seen.has(key) ? 'Same record twice in the file' : ''; seen.add(key);
+    if (!x.uid.trim()) x.warn.push('No Driver ID'); else if (!x.d) x.warn.push('Driver ID not in Driver Database');
+    if (x.d && x.name.trim() && norm(x.d.full_name) !== norm(x.name)) x.warn.push('Name in database: ' + x.d.full_name);
+    if (x.d && x.mobile.trim() && mobileKey(x.mobile) !== x.d.mobile_digits) x.warn.push('Phone in database: ' + (x.d.mobile || 'none'));
+    if (!x.d && mobileKey(x.mobile).length === 10) { const p = S.drivers.filter((d) => d.mobile_digits === mobileKey(x.mobile)); if (p.length) x.warn.push('Same phone as ' + p.map((d) => d.full_name + (d.driver_uid ? ' (' + d.driver_uid + ')' : '')).join(', ')); }
+    if (!x.remarks.trim()) x.warn.push('No remark');
+  });
+}
+function pageRecklessImport() {
+  const head = `<p class="small" style="margin:0 0 8px"><a href="#/reckless-drivers">← All Recorded Drivers</a></p><div class="ph"><div><h1>Import the old spreadsheet</h1><p>NAME, TAXI, ID, 4N NO. and Remarks are kept exactly as they are in the sheet.</p></div></div>`;
+  if (!isAdmin()) return head + '<div class="note">Only an Admin can import.</div>';
+  if (!S.cases) return head + careWait();
+  const I = RC_IMP, batches = new Map();
+  (S.case_notes || []).forEach((n) => { if (!batches.has(n.batch_id)) batches.set(n.batch_id, []); batches.get(n.batch_id).push(n); });
+  S.redraw = () => { const el = $('#rc-imp'); if (el) el.innerHTML = rcImpTable(); };
+  return `${head}<div class="card"><div class="card-b"><ul class="rc-list"><li>Drivers are found by Driver ID only. No driver profile is made or changed.</li><li>A remark about a ban or unban is kept as history. It does not ban or unban anyone.</li><li>The remarks are not counted as violations until staff review them and make a case.</li><li>Your spreadsheet is only read, never changed. An import can be taken back at any time.</li></ul>
+    <label class="drop" id="rc-drop"><input type="file" id="rc-file" accept=".xlsx,.xls,.csv" hidden><b>Choose the RECKLESS DRIVER spreadsheet</b><br><span class="small">.xlsx or .csv (Google Sheets: File → Download)</span></label>${I.err ? `<div class="err" style="margin-top:12px">${esc(I.err)}</div>` : ''}</div></div>
+  ${I.result ? rcImpResult() : ''}${I.rows ? `<div class="sec-title"><h2>Check before importing: ${esc(I.file)}</h2></div><div id="rc-imp">${rcImpTable()}</div>` : ''}
+  <div class="sec-title"><h2>Earlier imports</h2></div>${batches.size ? [...batches.entries()].map(([b, l]) => `<div class="card" style="margin-bottom:10px"><div class="card-h"><div><b>${esc(l[0].file_name || 'Spreadsheet')}</b><div class="small muted">${plural(l.length, 'remark')} · ${esc(fmtDateTime(l[0].created_at))}${l[0].created_by_name ? ' by ' + esc(l[0].created_by_name) : ''} · ${l.filter((n) => n.reviewed_at).length} reviewed</div></div><button type="button" class="btn sm" data-act="rc-imp-back" data-id="${esc(b)}">Take back this import…</button></div></div>`).join('') : '<div class="note">Nothing imported yet.</div>'}`;
+}
+function rcImpTable() {
+  const I = RC_IMP, ok = I.rows.filter((x) => !x.had), found = I.rows.filter((x) => x.d).length;
+  return `<div class="stats">${[['Records in the file', I.rows.length], ['Driver found by ID', found], ['Not found / no ID', I.rows.length - found], ['Will be skipped', I.rows.length - ok.length], ['Empty rows', I.blank]].map(([l, n]) => `<div class="stat" style="cursor:default"><div class="lbl">${l}</div><div class="num">${num(n)}</div></div>`).join('')}</div>
+  <div class="move-bar"><label class="switch"><input type="checkbox" data-imp-all ${ok.length && I.on.size === ok.length ? 'checked' : ''}> <span>Select all (${num(ok.length)})</span></label><span class="small muted">${num(I.on.size)} selected</span><span style="flex:1"></span><button type="button" class="btn primary" data-act="rc-imp-run" ${I.on.size ? '' : 'disabled'}>Import ${plural(I.on.size, 'record')}</button></div><div class="move-prog hidden" id="rc-prog"><div class="bar"><span></span></div><div class="small muted"></div></div>
+  ${tableHTML('rc-imp', [{ label: '', get: (x) => `<label class="pickw"><input type="checkbox" data-imp="${x.i}" ${I.on.has(x.i) ? 'checked' : ''} ${x.had ? 'disabled' : ''} aria-label="Select ${esc(x.name)}"></label>`, nosort: true }, { label: 'NAME', cls: 'name', get: (x) => `<b>${esc(x.name) || '<span class="muted">—</span>'}</b><small>row ${x.row}</small>`, sort: (x) => x.i }, { label: 'TAXI', get: (x) => esc(x.taxi), sort: (x) => x.taxi }, { label: 'ID', get: (x) => `<span class="mono">${esc(x.uid)}</span>`, sort: (x) => x.uid }, { label: '4N NO.', get: (x) => `<span class="mono">${esc(x.mobile)}</span>`, nosort: true },
+    { label: 'Remarks', cls: 'wrap p2', get: (x) => `<span class="rc-orig small">${esc(x.remarks)}</span>`, nosort: true }, { label: 'Check', cls: 'wrap p2', get: (x) => `${x.had ? pill(x.had, 'grey') : x.d ? pill('Driver found', 'green') : pill('Kept without a driver', 'amber')}<small>${esc(x.warn.join(' · '))}</small>`, sort: (x) => (x.had ? 2 : x.d ? 0 : 1) }], I.rows, { cards: true, pageSize: 50, sizes: [50, 100, 500] })}`;
+}
+function rcImpResult() {
+  const R = RC_IMP.result, n = (k) => R.filter((x) => x.result === k).length, bad = R.filter((x) => x.result !== 'imported');
+  return `<div class="card" style="margin-top:14px"><div class="card-h"><h2>Import finished</h2><span class="actions"><button type="button" class="btn sm" data-act="rc-imp-rep">${ICON.dl} Result as Excel</button>${n('imported') ? `<button type="button" class="btn sm" data-act="rc-imp-back" data-id="${esc(RC_IMP.batch)}">${ICON.undo} Take back this import…</button>` : ''}<a class="btn sm primary" href="#/reckless-drivers?flag=notes">Review the remarks</a></span></div><div class="card-b"><div class="badges">${pill(n('imported') + ' imported', 'green')} ${pill(n('skipped') + ' skipped', 'grey')} ${pill(n('error') + ' errors', n('error') ? 'red' : 'outline')}</div>
+    ${bad.length ? `<ul class="rc-list" style="margin-top:12px">${bad.slice(0, 50).map((x) => `<li>Row ${x.row}${x.name ? ' · ' + esc(x.name) : ''}: ${esc(x.error || '')}</li>`).join('')}</ul>` : ''}</div></div>`;
+}
+function afterRecklessImport() {
+  const inp = $('#rc-file'); if (!inp) return;
+  const drop = $('#rc-drop'), take = async (file) => {
+    Object.assign(RC_IMP, { rows: null, result: null, err: '', file: file.name, on: new Set() });
+    try { const r = await readOldSheet(file); rcCheckRows(r.rows); RC_IMP.rows = r.rows; RC_IMP.blank = r.blank; RC_IMP.on = new Set(r.rows.filter((x) => !x.had).map((x) => x.i)); S.ui['rc-imp'] = null; } catch (e) { RC_IMP.err = errMsg(e); }
+    render();
+  };
+  inp.addEventListener('change', () => { if (inp.files[0]) take(inp.files[0]); });
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); }); drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files[0]) take(e.dataTransfer.files[0]); });
+  $('#page').addEventListener('change', (e) => {
+    const all = e.target.closest('[data-imp-all]'), one = e.target.closest('[data-imp]');
+    if (all) RC_IMP.on = new Set(all.checked ? RC_IMP.rows.filter((x) => !x.had).map((x) => x.i) : []); else if (one) RC_IMP.on[one.checked ? 'add' : 'delete'](Number(one.dataset.imp)); else return;
+    S.redraw();
+  });
+}
+ACT['rc-imp-run'] = async (el) => {
+  const I = RC_IMP, list = I.rows.filter((x) => I.on.has(x.i)); if (!list.length || el.dataset.busy) return;
+  if (!(await confirmBox(`Import <b>${plural(list.length, 'record')}</b> from ${esc(I.file)} as historical notes? You can take the import back afterwards.`, { ok: 'Import' }))) return;
+  const batch = uid().replace(/-/g, ''), out = [], bar = $('#rc-prog');
+  el.dataset.busy = '1'; el.disabled = true; if (bar) bar.classList.remove('hidden');
+  const show = (n) => { const b = $('#rc-prog'); if (b) { b.querySelector('span').style.width = (n / list.length) * 100 + '%'; b.lastElementChild.textContent = `${n} of ${list.length}`; } };
+  show(0);
+  for (let i = 0; i < list.length; i += 100) {
+    const part = list.slice(i, i + 100);
+    try { const r = await api('importCaseNotes', { batch_id: batch, file_name: I.file, rows: part.map((x) => ({ row: x.row, tab: x.tab, name: x.name, taxi: x.taxi, uid: x.uid, mobile: x.mobile, remarks: x.remarks })) }); r.rows.forEach((x, n) => out.push(Object.assign({ name: part[n].name, uid: part[n].uid }, x))); } catch (e) { part.forEach((x) => out.push({ row: x.row, name: x.name, uid: x.uid, result: 'error', error: errMsg(e) })); }
+    show(Math.min(list.length, i + 100));
+  }
+  if (list.length > 100) await loadCare(true);
+  Object.assign(I, { result: out, batch, rows: null, on: new Set() });
+  const n = out.filter((x) => x.result === 'imported').length;
+  toast(`${plural(n, 'record')} imported.`, n ? 'ok' : ''); render();
+};
+ACT['rc-imp-rep'] = () => exportRows('Old spreadsheet import result', [['Row', (x) => x.row], ['Name', (x) => x.name], ['ID', (x) => x.uid], ['Result', (x) => x.result], ['Driver', (x) => x.driver], ['Reason', (x) => x.error]], RC_IMP.result || [], 'xlsx');
+ACT['rc-imp-back'] = async (el) => {
+  const l = (S.case_notes || []).filter((n) => n.batch_id === el.dataset.id), kept = l.filter((n) => n.case_id).length;
+  if (!(await confirmBox(`Take back <b>${plural(l.length - kept, 'imported remark')}</b>?${kept ? ` ${plural(kept, 'remark')} from which a case was made will stay.` : ''} Reviews of these remarks are taken back too. Your spreadsheet and the drivers are not touched, and you can import again.`, { title: 'Take back this import?', ok: 'Take back', danger: true }))) return;
+  await withBusy(el, 'Wait…', async () => { try { const r = await api('undoCaseImport', { batch_id: el.dataset.id }); toast(`${plural(r.removed, 'remark')} taken back.`, 'ok'); if (r.removed > 100) await loadCare(true); if (RC_IMP.batch === el.dataset.id) RC_IMP.result = null; } catch (e) { toast(errMsg(e), 'err'); } });
+  render();
+};
+
+// ---------------------------------------------------------------- records in the search box at the top: RC-, CC-, DC-, INC- numbers and ride IDs
+function recordHits(q) {
+  const s = q.trim(), m = /^(rc|cc|dc|inc)[-\s]?0*(\d+)$/i.exec(s), out = [], add = (href, no, sub) => out.push({ href, html: `<div class="avatar" style="width:32px;height:32px;font-size:10px;border-radius:8px;background:var(--ink);color:#fff">${no.split('-')[0]}</div><div class="who"><b class="mono">${no}</b><small>${esc(sub)}</small></div>` });
+  if (!m && !/^\d{5,}$/.test(s)) return out;
+  const hit = (pre, no, ride) => (m ? m[1].toLowerCase() === pre && Number(m[2]) === no : !!ride && ride.split(/[,\s]+/).includes(s));
+  rcAll().forEach((c) => { if (hit('rc', c.case_no, c.ride_id)) add('#/case/' + c.id, rcNo(c), `${drvNow(c).full_name} · ${rcViol(c)}`); });
+  cmpAll().forEach((c) => { if (hit(c.kind === 'driver' ? 'dc' : 'cc', c.cmp_no, c.ride_id)) add('#/complaint/' + c.id, cmpNo(c), `${CMP_KIND[c.kind]} · ${cmpDrv(c).name || c.customer_name || ''}`); });
+  (S.incidents || []).forEach((i) => { if (hit('inc', i.inc_no, i.ride_id)) add('#/incident/' + i.id, incNo(i), `${lab(INC_TYPE, i.incident_type)} · ${i.driver_name || ''}`); });
+  return out.slice(0, 6);
+}
