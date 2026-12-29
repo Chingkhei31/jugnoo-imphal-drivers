@@ -2,6 +2,9 @@
    core.js: constants, helpers, data access, shared UI pieces */
 'use strict';
 
+// the font is added after the page has started, so it never holds up the first screen
+document.querySelectorAll('link[media="print"][data-late]').forEach((l) => { l.media = 'all'; });
+
 const CFG = window.DMS_CONFIG || {};
 
 // ---------------------------------------------------------------- constants
@@ -31,7 +34,6 @@ const REG = { new: ['New Visitor', 'blue'], progress: ['Registration in Progress
 const REG_OF = { new_enquiry: 'new', documents_pending: 'documents', registered: 'joined', rejected: 'not_joined' };
 const regStage = (j) => (j.converted_driver_id ? 'transferred' : REG_OF[j.joining_status] || 'progress');
 const regPill = (j) => pill(REG[regStage(j)][0], REG[regStage(j)][1]);
-const JOIN_ORDER = Object.keys(JOIN);
 const JOIN_OPEN = ['new_enquiry', 'documents_pending', 'verification_pending', 'approved', 'on_hold'];
 // New Registration (the former Office Visit Register)
 const PRIORITY = { high: ['High', 'red'], medium: ['Medium', 'amber'], low: ['Low', 'blue'] };
@@ -59,7 +61,6 @@ const DOCS = ['Driving Licence', 'RC (Registration Certificate)', 'Aadhaar Card'
   'Pollution Certificate (PUC)', 'Vehicle Permit', 'Bank Passbook / Details', 'Driver Profile Photo', 'Vehicle Photo', 'Police Verification'];
 // photo slots on every driver: the main one of each is shown in the driver list
 const PHOTO_SLOT = { driver: 'Driver Profile Photo', vehicle: 'Vehicle Photo' };
-const DL_STATUS = ['Valid licence', 'Learner licence', 'Expired', 'Not available', 'To be checked'];
 const ROLE = { admin: 'Admin', manager: 'Manager', staff: 'Staff' };
 
 const ACTION_LABEL = {
@@ -95,17 +96,15 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const IST = 'Asia/Kolkata';
 
-function todayIST() {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: IST, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-}
+// made once: making a date formatter is slow, and the lists use them thousands of times
+const YMD_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: IST, year: 'numeric', month: '2-digit', day: '2-digit' });
+const DT_FMT = new Intl.DateTimeFormat('en-IN', { timeZone: IST, day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+const ymdMemo = new Map();
+function todayIST() { return YMD_FMT.format(new Date()); }
 function addDays(ymd, n) {
   const [y, m, d] = ymd.split('-').map(Number);
   const t = new Date(Date.UTC(y, m - 1, d + n));
   return t.toISOString().slice(0, 10);
-}
-function daysBetween(a, b) {
-  const p = (s) => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); };
-  return Math.round((p(b) - p(a)) / 86400000);
 }
 function fmtDate(v) {
   if (!v) return '';
@@ -116,11 +115,19 @@ function fmtDate(v) {
 }
 function fmtDateTime(v) {
   if (!v) return '';
-  return new Date(v).toLocaleString('en-IN', { timeZone: IST, day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const d = new Date(v);
+  return isNaN(d) ? '' : DT_FMT.format(d);
 }
 function dateOfTs(v) { // timestamp → YYYY-MM-DD in IST
   if (!v) return '';
-  return new Intl.DateTimeFormat('en-CA', { timeZone: IST, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(v));
+  let s = ymdMemo.get(v);
+  if (s === undefined) {
+    const d = new Date(v);
+    s = isNaN(d) ? '' : YMD_FMT.format(d);
+    if (ymdMemo.size > 20000) ymdMemo.clear();
+    ymdMemo.set(v, s);
+  }
+  return s;
 }
 function mobileKey(p) {
   const x = String(p || '').replace(/\D/g, '');
@@ -145,7 +152,6 @@ function initials(n) { return String(n || '?').trim().split(/\s+/).slice(0, 2).m
 function plural(n, one, many) { return `${n} ${n === 1 ? one : (many || one + 's')}`; }
 function num(n) { return Number(n || 0).toLocaleString('en-IN'); }
 function uid() { return (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)); }
-function safeFileName(n) { return String(n || 'file').normalize('NFKD').replace(/[^\w.\-]+/g, '_').replace(/_+/g, '_').slice(-80); }
 function fileSize(b) { if (!b && b !== 0) return ''; if (b < 1024) return b + ' B'; if (b < 1048576) return (b / 1024).toFixed(0) + ' KB'; return (b / 1048576).toFixed(1) + ' MB'; }
 
 // pills
@@ -163,6 +169,7 @@ const rolePill = (r) => pill(ROLE[r] || r, r === 'admin' ? 'dark' : r === 'manag
 
 // bans that have reached their last day (a 3-day ban from 22 Dec: 24 Dec) and are not unbanned yet
 const unbanDue = () => S.bans.filter((b) => b.unban_due);
+const unbanDueDrivers = () => new Set(unbanDue().map((b) => b.driver_id));
 // anyone may unban from the last day of a ban; before that only a Manager / Admin (or a request, if allowed)
 const unbanDirect = (b) => isManager() || !!b.unban_due;
 const unbanAllowed = (b) => b.status === 'verified' && (unbanDirect(b) || !!S.settings?.staff_can_request_unban);
@@ -206,7 +213,7 @@ const ICON = {
 // ---------------------------------------------------------------- state
 const S = {
   me: null, staff: [], settings: null, drivers: [], joining: [], bans: [], unbans: [],
-  byId: new Map(), f: {}, ui: {}, page: null, redraw: null, loading: false, seen: {}
+  keys: {}, byId: new Map(), f: {}, ui: {}, page: null, redraw: null, loading: false, seen: {}
 };
 const isManager = () => S.me && (S.me.role === 'admin' || S.me.role === 'manager');
 const isAdmin = () => S.me && S.me.role === 'admin';
@@ -245,7 +252,7 @@ let cacheTimer = null;
 function saveCache() {
   clearTimeout(cacheTimer); cacheTimer = null;
   if (!S.me || !Session.token || S.fromCache) return; // only a copy that came from the server
-  const v = { v: CACHE_V, tk: Session.tag(), at: (S.loadedAt || new Date()).getTime(), me: S.me };
+  const v = { v: CACHE_V, tk: Session.tag(), at: (S.loadedAt || new Date()).getTime(), me: S.me, keys: S.keys };
   CACHE_KEYS.forEach((k) => { v[k] = S[k]; });
   DataCache.put(v);
 }
@@ -255,6 +262,7 @@ async function restoreCache() {
   if (!c || c.v !== CACHE_V || !c.me || c.tk !== Session.tag()) return false;
   CACHE_KEYS.forEach((k) => { if (c[k] !== undefined) { S[k] = c[k]; S.seen[k] = { t: 0, by: new Map() }; } });
   S.me = c.me;
+  S.keys = c.keys || {};
   indexDrivers();
   S.loadedAt = new Date(c.at);
   S.fromCache = true;
@@ -280,11 +288,12 @@ async function loadCore(parts, opts = {}) {
   // bans change the driver list (ban badges), so they always come together
   if (want.includes('bans') && !want.includes('drivers')) want.push('drivers');
   // lite: without the original spreadsheet rows (the profile loads those); compact: a third of the size
-  const d = await api('bootstrap', { parts: want, lite: true, compact: true, fresh: !!opts.fresh });
+  const d = await api('bootstrap', { parts: want, lite: true, compact: true, fresh: !!opts.fresh, have: S.keys }); // have: lists that did not change are not sent again
   if (d.me) S.me = d.me;
   for (const k of want) {
     if (d[k] === undefined) continue;
     putList(k, unpackRows(d[k]), d.t || 0);
+    S.keys[k] = (d.keys || {})[k];
   }
   // a save answered while this list was on its way: its records are newer, so read once more
   if ((S.syncSeq || 0) !== seq && !opts.again) return loadCore(parts, Object.assign({}, opts, { again: true }));
@@ -297,6 +306,7 @@ async function loadCore(parts, opts = {}) {
 const tsOf = (v) => { const t = Date.parse(v); return isNaN(t) ? 0 : t; };
 function applySync(s) {
   S.syncSeq = (S.syncSeq || 0) + 1;
+  if (S.dashLog) S.dashLog.at = 0; // a save adds a line to the activity
   saveCacheSoon();
   if (s.reload) { loadCore().then(() => { if (S.page && !modalStack.length) render(); }).catch((e) => toast(errMsg(e), 'err')); return; }
   const removed = s.removed || {}, t = s.t || 0;
@@ -329,15 +339,40 @@ function applySync(s) {
   if (s.drivers || (removed.drivers || []).length) indexDrivers();
 }
 onSync = applySync;
+onRepeat = async () => { try { await Promise.all([loadCore(), S.incidents ? loadCare(true) : null]); } catch (_) { /* the save itself is done */ } };
 // after a save: the changed records already came back with the answer; older backends need a reload
 async function afterSave(parts) { if (!S.syncOK) await loadCore(parts); }
 const reloadBans = () => afterSave(['bans', 'unbans', 'drivers']);
 
-// Run fn over items, a few at a time (uploads go side by side instead of one after another)
-async function runPool(items, size, fn) {
-  let next = 0;
-  const worker = async () => { while (next < items.length) { const i = next++; await fn(items[i], i); } };
-  await Promise.all(Array.from({ length: Math.min(size, items.length) }, worker));
+// Save an edited record. rec = the record as the form showed it, so the server can see what was really changed and
+// never puts an older value over someone else's newer one. If both changed the same field, ask which one to keep.
+// Resolves to the answer, or null when the person went back to the form.
+const conflictText = (k, v) => {
+  if (v == null || v === '') return 'empty';
+  const s = String(v);
+  return staffName(s) || (k === 'category' || k === 'vehicle_category' ? CAT[s] : '') || (/^\d{4}-\d{2}-\d{2}$/.test(s) ? fmtDate(s) : '') || (/^[a-z]+(_[a-z]+)*$/.test(s) ? s.replace(/_/g, ' ') : s);
+};
+async function saveEdit(action, args, rec, key = 'row') {
+  const base = {}, row = Object.assign({}, args[key]);
+  Object.keys(row).forEach((k) => { base[k] = rec[k] === undefined ? null : rec[k]; });
+  let asked = false;
+  for (;;) {
+    try {
+      const res = await api(action, Object.assign({}, args, { [key]: row, base }));
+      if (res.unchanged && asked) await onRepeat(); // kept the other person's values: show them
+      return res;
+    } catch (e) {
+      if (e.code !== 'conflict' || !e.info) throw e;
+      const list = e.info.fields.map((f) => `<tr><td><b>${esc(f.k.replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase()))}</b></td><td>${esc(conflictText(f.k, f.now))}</td><td>${esc(conflictText(f.k, f.mine))}</td></tr>`).join('');
+      const c = await chooseBox('Someone else changed this too', `<b>${esc(e.info.by)}</b> changed this record while your form was open. Nothing has been saved yet. Which value should be kept?
+        <div class="tbl-wrap" style="margin-top:12px"><table class="t"><thead><tr><th class="nosort">Field</th><th class="nosort">Saved by ${esc(e.info.by)}</th><th class="nosort">Yours</th></tr></thead><tbody>${list}</tbody></table></div>`,
+        [['theirs', `Keep ${e.info.by}'s`], ['mine', 'Save mine', 'primary']]);
+      asked = true;
+      if (!c) { loadCore().catch(() => { /* the form stays open */ }); return null; }
+      e.info.fields.forEach((f) => { if (c === 'mine') base[f.k] = f.now; else { delete row[f.k]; delete base[f.k]; } });
+      if (!Object.keys(row).length) { await onRepeat(); return { unchanged: true, kept: true }; }
+    }
+  }
 }
 
 // A button that saves: disabled (with all buttons beside it) until the answer comes, so it cannot be sent twice
@@ -390,11 +425,19 @@ function openModal({ title, body, footer, wide, onClose }) {
     <div class="modal-h"><h2>${esc(title)}</h2><button class="x" type="button" data-close aria-label="Close">×</button></div>
     <div class="modal-b">${body}</div>${footer ? `<div class="modal-f">${footer}</div>` : ''}</div>`;
   $('#modals').appendChild(bg);
-  const m = { el: bg, close: () => { bg.remove(); const i = modalStack.indexOf(m); if (i >= 0) modalStack.splice(i, 1); onClose && onClose(); } };
+  const m = { el: bg, dirty: false, close: () => { bg.querySelectorAll('.file-row img[src^="blob:"]').forEach((x) => URL.revokeObjectURL(x.src)); bg.remove(); const i = modalStack.indexOf(m); if (i >= 0) modalStack.splice(i, 1); onClose && onClose(); } };
   modalStack.push(m);
+  // typed something and tapped outside, × or Esc by accident: ask before it is lost (Cancel closes at once)
+  const typed = (e) => { if (e.target.closest('form') && !e.target.closest('.picker')) m.dirty = true; };
+  bg.addEventListener('input', typed); bg.addEventListener('change', typed);
+  m.leave = async () => {
+    if (m.dirty && !(await confirmBox('What you entered in this form has not been saved.', { title: 'Close without saving?', ok: 'Close without saving', danger: true, cancel: 'Keep editing' }))) return;
+    m.close();
+  };
   bg.addEventListener('mousedown', (e) => { if (e.target === bg) bg.dataset.downOnBg = '1'; else delete bg.dataset.downOnBg; });
   bg.addEventListener('click', (e) => {
-    if (e.target.closest('[data-close]') || (e.target === bg && bg.dataset.downOnBg)) m.close();
+    const x = e.target.closest('[data-close]');
+    if (x && !x.classList.contains('x')) m.close(); else if (x || (e.target === bg && bg.dataset.downOnBg)) m.leave();
   });
   setTimeout(() => { const f = bg.querySelector('input:not([type=hidden]):not([type=checkbox]),select,textarea'); if (f && window.innerWidth > 700 && !bg.contains(document.activeElement)) f.focus(); }, 30);
   return m;
@@ -403,16 +446,18 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if ($('.viewer')) { $('.viewer').remove(); return; }
     const m = modalStack[modalStack.length - 1];
-    if (m) m.close();
+    if (m) m.leave();
   }
 });
+// closing or reloading the page with a half-filled form: the browser asks first
+window.addEventListener('beforeunload', (e) => { if (modalStack.some((m) => m.dirty)) { e.preventDefault(); e.returnValue = ''; } });
 
-function confirmBox(message, { title = 'Please confirm', ok = 'Yes, continue', danger = false } = {}) {
+function confirmBox(message, { title = 'Please confirm', ok = 'Yes, continue', danger = false, cancel = 'Cancel' } = {}) {
   return new Promise((resolve) => {
     let done = false;
     const m = openModal({
       title, body: `<p style="margin:0">${message}</p>`,
-      footer: `<button class="btn" data-close>Cancel</button><button class="btn ${danger ? 'danger' : 'primary'}" data-ok>${esc(ok)}</button>`,
+      footer: `<button class="btn" data-close>${esc(cancel)}</button><button class="btn ${danger ? 'danger' : 'primary'}" data-ok>${esc(ok)}</button>`,
       onClose: () => { if (!done) resolve(false); }
     });
     m.el.querySelector('[data-ok]').onclick = () => { done = true; m.close(); resolve(true); };
@@ -455,8 +500,11 @@ function bindForm(m, handler) {
 
 // ---------------------------------------------------------------- form field builders
 const val = (v) => (v == null ? '' : esc(v));
+let fieldNo = 0;
 function field(label, inner, { full = false, req = false, hint = '' } = {}) {
-  return `<div class="f ${full ? 'full' : ''}"><label>${esc(label)}${req ? ' <span class="req">*</span>' : ''}</label>${inner}${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
+  let id = (/<(?:input|select|textarea)\b[^>]*?\sid="([^"]+)"/.exec(inner) || [])[1];
+  if (!id) { id = 'fld' + (++fieldNo); inner = inner.replace(/<(input|select|textarea)\b/, `<$1 id="${id}"`); }
+  return `<div class="f ${full ? 'full' : ''}"><label for="${id}">${esc(label)}${req ? ' <span class="req">*</span>' : ''}</label>${inner}${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
 }
 function selectHTML(name, options, current, { blank = null, req = false, attrs = '' } = {}) {
   const opts = (blank != null ? `<option value="">${esc(blank)}</option>` : '') +
@@ -526,7 +574,8 @@ async function exportRows(name, cols, rows, fmt = 'xlsx') {
   const fname = `${name} ${stamp}`.replace(/[^\w\- ]+/g, '').trim();
   const objs = rowsToObjects(cols, rows);
   if (fmt === 'csv') {
-    const q = (v) => { const s = String(v ?? ''); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    // text that starts like a formula is kept as text (phone numbers such as +91… stay as they are)
+    const q = (v) => { let s = String(v ?? ''); if (/^[=@\t]|^[+\-](?![\d\s.]*$)/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
     const lines = [cols.map(([l]) => q(l)).join(',')].concat(objs.map((o) => cols.map(([l]) => q(o[l])).join(',')));
     download(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }), fname + '.csv');
   } else {
@@ -570,7 +619,7 @@ const DRIVER_EXPORT = [
   ['Verification Status', (d) => d.verification_status ? d.verification_status[0].toUpperCase() + d.verification_status.slice(1) : ''],
   ['Verified By', (d) => d.verified_by_name], ['Verification Date', (d) => d.verification_date],
   ['Physical Verification', (d) => d.physical_verification], ['Digital Verification', (d) => d.digital_verification],
-  ['Ban Status', (d) => d.ban_state ? (BAN[d.ban_state] || ['No current ban'])[0] : ''], ['Total Bans', (d) => d.ban_count],
+  ['Ban Status', (d) => unbanDueDrivers().has(d.id) ? 'Ban ended, not unbanned yet' : d.ban_state ? (BAN[d.ban_state] || ['No current ban'])[0] : ''], ['Total Bans', (d) => d.ban_count],
   ['Vehicle Reg No', (d) => d.vehicle_reg_no], ['Vehicle Make', (d) => d.vehicle_make], ['Vehicle Model', (d) => d.vehicle_model],
   ['Vehicle Colour', (d) => d.vehicle_colour], ['Vehicle Model Year', (d) => d.vehicle_year], ['Vehicle Ownership', (d) => d.vehicle_ownership],
   ['Driver Photo', (d) => d.photo_file_id ? 'Yes' : 'No'], ['Vehicle Photo', (d) => d.vehicle_photo_file_id ? 'Yes' : 'No'],
@@ -585,10 +634,16 @@ const isImg = (e) => /^image\/(png|jpe?g|webp|gif)/.test(e.mime_type || '') || /
 function extOf(n) { const m = /\.([a-z0-9]+)$/i.exec(n || ''); return m ? m[1].toUpperCase() : 'FILE'; }
 const fileKey = (e) => e.file_path || e.id;
 
+// a preview that cannot be shown: the file type (documents) or the empty photo frame instead
+document.addEventListener('error', (e) => {
+  const t = e.target;
+  if (!t || t.tagName !== 'IMG' || t.dataset.alt === undefined || !t.parentNode) return;
+  if (t.dataset.alt) t.parentNode.textContent = t.dataset.alt; else { t.parentNode.classList.add('none'); t.remove(); }
+}, true);
 function evidenceGrid(list, urls) {
   if (!list.length) return '';
   return `<div class="ev-grid">${list.map((e, i) => `<button type="button" class="ev" data-act="view-ev" data-i="${i}" title="${esc(e.file_name)}">
-    <div class="th">${urls[fileKey(e)] ? `<img src="${esc(urls[fileKey(e)])}" alt="" loading="lazy" onerror="this.parentNode.textContent='${extOf(e.file_name).replace(/[^A-Z0-9]/g, '')}'">` : esc(extOf(e.file_name))}</div>
+    <div class="th">${urls[fileKey(e)] ? `<img src="${esc(urls[fileKey(e)])}" alt="" loading="lazy" data-alt="${esc(extOf(e.file_name))}">` : esc(extOf(e.file_name))}</div>
     <div class="cap"><b>${esc(e.evidence_type || e.doc_type)}</b>${esc(fmtDate(dateOfTs(e.uploaded_at)))} · ${esc(e.uploaded_by_name || staffName(e.uploaded_by))}${e.size_bytes ? ' · ' + esc(fileSize(e.size_bytes)) : ''}</div></button>`).join('')}</div>`;
 }
 // Full-screen preview with download. onRemove(file) is offered to Admins for documents.
@@ -688,7 +743,7 @@ async function loadThumbs() {
 }
 function thumbInner(fid, slot) {
   const u = photoThumbs.get(fid);
-  if (u) return `<img src="${esc(u)}" alt="" onerror="this.parentNode.classList.add('none');this.remove()">`;
+  if (u) return `<img src="${esc(u)}" alt="" data-alt="">`;
   return `<span class="ico">${slot === 'driver' ? ICON.person : ICON.car}</span>`;
 }
 function paintThumbs(ids) {
@@ -709,12 +764,13 @@ function thumbsOnScreen(root = document) { wantThumbs($$('[data-thumb]', root).m
 
 // ---------------------------------------------------------------- driver picker (type to search)
 function driverMatches(q, limit = 8, pool = S.drivers) {
-  const n = norm(q); const k = mobileKey(q);
+  const n = norm(q), k = mobileKey(q), plate = n.replace(/[\s-]/g, '');
   if (!n) return [];
   const out = [];
   for (const d of pool) {
     const hit = norm(d.full_name).includes(n) || (d.driver_uid && norm(d.driver_uid).includes(n)) ||
-      (k.length >= 4 && d.mobile_digits && d.mobile_digits.includes(k));
+      (k.length >= 4 && d.mobile_digits && d.mobile_digits.includes(k)) || (plate.length >= 3 && d.vehicle_reg_no && norm(d.vehicle_reg_no).replace(/[\s-]/g, '').includes(plate)) ||
+      (n.length >= 3 && (d.vehicle_make || d.vehicle_model) && norm(`${d.vehicle_make || ''} ${d.vehicle_model || ''}`).includes(n));
     if (hit) { out.push(d); if (out.length >= limit) break; }
   }
   return out;
@@ -723,8 +779,8 @@ function driverLine(d) {
   return `<b>${esc(d.full_name)}</b> <small>${esc(d.driver_uid || 'no ID')} · ${esc(d.mobile || 'no mobile')} · ${esc(catNames(d))}</small>`;
 }
 // Renders a search box; calls onPick(driver) when chosen
-function mountPicker(root, onPick, placeholder = 'Type driver name, Driver ID or mobile number') {
-  root.innerHTML = `<div class="picker"><input type="search" placeholder="${esc(placeholder)}" autocomplete="off"><div class="picker-list hidden"></div></div>`;
+function mountPicker(root, onPick, placeholder = 'Type driver name, Driver ID, mobile or vehicle number') {
+  root.innerHTML = `<div class="picker"><input type="search" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}" autocomplete="off"><div class="picker-list hidden"></div></div>`;
   const inp = root.querySelector('input'), list = root.querySelector('.picker-list');
   let res = [];
   inp.addEventListener('input', () => {
