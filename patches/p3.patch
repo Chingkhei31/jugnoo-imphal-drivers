@@ -1,0 +1,154 @@
+diff --git a/js/uploads.js b/js/uploads.js
+--- a/js/uploads.js
++++ b/js/uploads.js
+@@ -4,4 +4,4 @@
+      Under 1 MB  – uploaded exactly as chosen, without compression.
+-     1 MB or more – compressed on this device until it is under 1 MB: the best JPEG quality first,
+-                    and the picture is made smaller only when quality alone is not enough.
++     1 MB or more – compressed on this device to about half its size (45% smaller), and always under 1 MB:
++                    the best JPEG quality first, and the picture is made smaller only when quality alone is not enough.
+                     If this device cannot compress it, nothing is uploaded (never the original).
+@@ -12,5 +12,4 @@
+ 
+-const PHOTO_OPT_MAX = 2560;    // older photos only: longest side of an optimised copy
+-const PHOTO_OPT_Q = 0.88;
+ const PHOTO_LIMIT = 1000000;        // every stored driver or vehicle photo is smaller than this (1 MB)
++const PHOTO_SHRINK = 0.55;          // a compressed photo keeps at most this part of its size (40–50% smaller)
+ const PHOTO_MAX_SIDE = 4096;        // full resolution is kept up to this (a 12 MP phone photo is 4000 px)
+@@ -27,3 +26,2 @@
+ const UP_PARALLEL = 2;         // files uploading at the same time
+-const SHOWABLE = /^image\/(jpeg|png|webp)$/i;
+ 
+@@ -67,5 +65,5 @@
+ 
+-// The highest JPEG quality (at the largest size) that is under 1 MB. Quality is lowered first, down to 0.8;
++// The highest JPEG quality (at the largest size) that is under the limit. Quality is lowered first, down to 0.8;
+ // only if that is still too large is the picture made smaller, step by step, never more than needed.
+-async function fitUnderLimit(base, canvases) {
++async function fitUnderLimit(base, canvases, limit) {
+   let canvas = base;
+@@ -75,3 +73,3 @@
+     const low = await canvasBlob(canvas, qMin);
+-    if (low.size < PHOTO_LIMIT) {
++    if (low.size < limit) {
+       let best = { blob: low, q: qMin };
+@@ -82,3 +80,3 @@
+         const b = await canvasBlob(canvas, qs[mid]);
+-        if (b.size < PHOTO_LIMIT) { best = { blob: b, q: qs[mid] }; hi = mid; } else lo = mid + 1;
++        if (b.size < limit) { best = { blob: b, q: qs[mid] }; hi = mid; } else lo = mid + 1;
+       }
+@@ -88,3 +86,3 @@
+     // next size: estimated from how much too large it was, at least 10% smaller
+-    let next = Math.floor(Math.min(side * 0.9, side * Math.sqrt(PHOTO_LIMIT * 0.9 / low.size)));
++    let next = Math.floor(Math.min(side * 0.9, side * Math.sqrt(limit * 0.9 / low.size)));
+     next = Math.max(next, side > PHOTO_MIN_SIDE ? PHOTO_MIN_SIDE : PHOTO_LAST_SIDE);
+@@ -127,3 +125,3 @@
+     if (!small) {
+-      const r = await fitUnderLimit(big, canvases);
++      const r = await fitUnderLimit(big, canvases, Math.min(PHOTO_LIMIT, Math.round(file.size * PHOTO_SHRINK)));
+       final = r.blob; compressed = true; quality = r.q; width = r.width; height = r.height;
+@@ -149,28 +147,2 @@
+ 
+-// Optimised copy, thumbnail and list preview of one photo. Returns null when this
+-// browser cannot open the photo (for example HEIC on some phones): only the original is saved then.
+-async function preparePhoto(file) {
+-  let img;
+-  try { img = await decodePhoto(file); } catch (_) { return null; }
+-  try {
+-    const { w, h } = img;
+-    const k = Math.min(1, PHOTO_OPT_MAX / Math.max(w, h));
+-    const big = k < 1 ? shrinkTo(canvasOf(img.src, w, h), PHOTO_OPT_MAX) : canvasOf(img.src, w, h);
+-    img.close();
+-    let optimised = await canvasBlob(big, PHOTO_OPT_Q);
+-    let note = '';
+-    // already small and well compressed: the optimised copy is the original picture itself
+-    if (optimised.size >= file.size * 0.95 && SHOWABLE.test(file.type || '') && k === 1) { optimised = file.slice(0, file.size, file.type); note = 'already optimised'; }
+-    const th = shrinkTo(big, PHOTO_THUMB_MAX);
+-    let thumb = await canvasBlob(th, PHOTO_THUMB_Q);
+-    if (thumb.size > 300000) thumb = await canvasBlob(th, 0.6);
+-    const pv = shrinkTo(th, 160);
+-    let preview = pv.toDataURL('image/jpeg', 0.72);
+-    if (preview.length > 38000) preview = pv.toDataURL('image/jpeg', 0.5);
+-    if (preview.length > 38000) preview = null;
+-    [big, th, pv].forEach((c) => { c.width = 0; c.height = 0; }); // free the memory at once
+-    return { optimised, thumb, preview, width: w, height: h, note };
+-  } catch (e) { try { img.close(); } catch (_) { /* already closed */ } console.warn('compress', e); return null; }
+-}
+-
+ // ---------------------------------------------------------------- the uploads panel
+@@ -180,3 +152,3 @@
+ 
+-// job: { label, file, target, docType, note, extra, photo } or { label, backfill: fileRecord }
++// job: { label, file, target, docType, note, extra, photo }
+ // group: { onSuccess(file, job), onSettled(okCount, failCount) } shared by the files of one form
+@@ -186,4 +158,4 @@
+     const job = Object.assign({ id: ++UP.seq, key: newKey(), stage: 'waiting', sent: 0, total: 0, error: '', group: g, parts: {} }, it);
+-    job.photo = !job.backfill && isPhotoSlot(job.target, job.docType) && isPicture(job.file);
+-    job.total = job.backfill ? 0 : job.file.size;
++    job.photo = isPhotoSlot(job.target, job.docType) && isPicture(job.file);
++    job.total = job.file.size;
+     g.jobs.push(job);
+@@ -221,7 +193,6 @@
+   try {
+-    if (job.backfill) await runBackfill(job);
+-    else await runFileUpload(job);
++    await runFileUpload(job);
+     job.stage = 'done';
+     // nothing of the photo is kept on this device after Google Drive has it
+-    job.name = job.backfill ? job.backfill.file_name : job.file.name;
++    job.name = job.file.name;
+     job.prep = null; job.preview = null; job.session = null; job.parts = {};
+@@ -360,30 +331,2 @@
+ 
+-// An older photo: read its original from Drive, make the copies here, upload only the copies
+-async function runBackfill(job) {
+-  const f = job.backfill;
+-  if (!job.prep) {
+-    setStage(job, 'preparing');
+-    job.reading = 0;
+-    const url = await fileBlobUrl(f, (p) => { job.reading = p; paintUploads(); });
+-    const blob = await (await fetch(url)).blob();
+-    setStage(job, 'compressing');
+-    const file = new File([blob], f.file_name, { type: f.mime_type || blob.type });
+-    job.prep = await preparePhoto(file);
+-    if (!job.prep) throw new Error('This photo could not be opened on this device.');
+-    if (job.prep.note) job.prep.optimised = file; // already small: the copy is the same picture
+-    job.total = job.prep.optimised.size;
+-    job.note = `Original ${fileSize(f.size_bytes)} stays unchanged · optimised ${fileSize(job.prep.optimised.size)} · thumbnail ${fileSize(job.prep.thumb.size)}`;
+-  }
+-  setStage(job, 'uploading');
+-  if (!job.session) {
+-    job.session = await api('uploadStart', { attach_file_id: f.id, optimised: { size: job.prep.optimised.size, mime_type: job.prep.optimised.type || 'image/jpeg' }, client_key: job.key });
+-    job.parts = {};
+-  }
+-  await sendAllParts(job, [['optimised', job.prep.optimised]]);
+-  setStage(job, 'processing');
+-  const res = await api('uploadFinish', { upload_id: job.session.upload_id, thumb_data: await blobToBase64(job.prep.thumb), width: job.prep.width, height: job.prep.height, thumb: job.prep.preview || undefined });
+-  job.result = res.file;
+-  if (job.prep.preview && !photoThumbs.get(f.id)) photoThumbs.set(f.id, job.prep.preview);
+-}
+-
+ // ---------------------------------------------------------------- drawing the panel
+@@ -414,6 +357,6 @@
+ function jobHTML(j) {
+-  const name = j.name || (j.backfill ? j.backfill.file_name : j.file.name);
++  const name = j.name || j.file.name;
+   const pct = j.total ? Math.min(100, Math.round(j.sent / j.total * 100)) : (j.stage === 'done' ? 100 : 0);
+   const stIdx = STAGES.findIndex(([k]) => k === j.stage);
+-  const steps = STAGES.filter(([k]) => k !== 'compressing' || j.photo || j.backfill)
++  const steps = STAGES.filter(([k]) => k !== 'compressing' || j.photo)
+     .map(([k, l]) => { const i = STAGES.findIndex(([x]) => x === k); return `<span class="${j.stage === 'failed' ? '' : i < stIdx ? 'past' : i === stIdx ? 'now' : ''}">${l}</span>`; }).join('<i>›</i>');
+@@ -421,4 +364,4 @@
+   if (j.stage === 'waiting') line = 'Waiting for the other uploads to finish…';
+-  else if (j.stage === 'preparing') line = j.backfill ? `Reading the original from Google Drive${j.reading ? ' · ' + Math.round(j.reading * 100) + '%' : '…'}` : 'Reading the file on this device…';
+-  else if (j.stage === 'compressing') line = j.backfill ? 'Making the optimised copy and thumbnail on this device…' : 'Compressing on this device so the photo is under 1 MB…';
++  else if (j.stage === 'preparing') line = 'Reading the file on this device…';
++  else if (j.stage === 'compressing') line = 'Compressing the photo on this device…';
+   else if (j.stage === 'uploading') line = `${fileSize(j.sent)} of ${fileSize(j.total)} confirmed by Google Drive`;
+@@ -447,3 +390,5 @@
+     const j = UP.jobs.find((x) => x.id === Number(d.dataset.uplDrop));
+-    if (j && !j.running) { UP.jobs.splice(UP.jobs.indexOf(j), 1); j.group.jobs.splice(j.group.jobs.indexOf(j), 1); paintUploads(); }
++    if (j && !j.running) {
++      if (j.session) api('uploadCancel', { upload_id: j.session.upload_id }).catch(() => { /* an unfinished upload expires by itself */ }); // leave no stray copy in Drive
++      UP.jobs.splice(UP.jobs.indexOf(j), 1); j.group.jobs.splice(j.group.jobs.indexOf(j), 1); paintUploads(); }
+     return;
