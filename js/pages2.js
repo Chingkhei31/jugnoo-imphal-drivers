@@ -59,7 +59,7 @@ const ACTION_GROUPS = [
   ['driver.', 'All driver changes'], ['driver.verification_verified', 'Driver verified'], ['driver.whatsapp_added', 'Added to WhatsApp'],
   ['ban.', 'Bans'], ['evidence.', 'Evidence'], ['file.', 'Documents'], ['photo.', 'Photos'], ['unban.', 'Unbans'], ['staff.', 'Staff'], ['settings.', 'Settings'], ['vehicle_model.', 'Vehicle models'], ['import.', 'Imports'], ['face.', 'Driver photo search'], ['vehicle.', 'Vehicle photo search'],
   ['incident.', 'Ride incidents: all'], ['incident.call', 'Calls recorded'], ['incident.push|incident.call_push', 'Push notifications recorded'], ['incident.closed|incident.reopened', 'Incidents closed / reopened'],
-  ['feedback.', 'Customer feedback calls'], ['joining.status_changed', 'Registration status changed'], ['joining.converted', 'Moved to Driver Database'], ['driver.duplicate_warning', 'Duplicate warnings']
+  ['feedback.', 'Customer feedback calls'], ['undo.', 'Undone changes'], ['joining.status_changed', 'Registration status changed'], ['joining.converted', 'Moved to Driver Database'], ['driver.duplicate_warning', 'Duplicate warnings']
 ];
 function pageActivity() {
   const f = F('activity');

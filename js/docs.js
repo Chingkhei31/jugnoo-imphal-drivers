@@ -78,7 +78,7 @@ function uploadDocsForm(target, done) {
     // the uploads continue in the Uploads panel; this window closes so staff can keep working
     queueUploads(files.map((f) => ({ file: f.file, target, docType: f.type, note_text: fd.note || null, label: f.type + (who ? ' · ' + who : '') })), {
       onSettled: async (okN, failN) => {
-        if (okN) toast(`${plural(okN, 'document')} saved in Google Drive${who ? ' for ' + who : ''}.`, 'ok');
+        if (okN) toast(`${plural(okN, 'document')} saved in Google Drive${who ? ' for ' + who : ''}.`, 'ok', { files: true });
         if (failN) toast(`${plural(failN, 'file')} not uploaded. Open Uploads at the bottom of the screen and press Retry.`, 'err');
         if (okN) await done();
       }
@@ -160,7 +160,7 @@ function photoUploadForm(d, slot) {
       onSuccess: (file, job) => { if (job.note) notes.push(job.note.split(' · ')[0]); },
       onSettled: async (okN, failN) => {
         const sizes = notes.splice(0).join('; ');
-        if (okN) toast((isDriver ? `Driver photo saved in Google Drive (${d.full_name}).` : `${plural(okN, 'vehicle photo')} saved in Google Drive (${d.full_name}).`) + (sizes ? ' ' + sizes + '.' : ''), 'ok');
+        if (okN) toast((isDriver ? `Driver photo saved in Google Drive (${d.full_name}).` : `${plural(okN, 'vehicle photo')} saved in Google Drive (${d.full_name}).`) + (sizes ? ' ' + sizes + '.' : ''), 'ok', { files: true });
         if (failN) toast(`${plural(failN, 'photo')} not uploaded. Open Uploads at the bottom of the screen and press Retry.`, 'err');
         if (okN) await photosChanged();
       }

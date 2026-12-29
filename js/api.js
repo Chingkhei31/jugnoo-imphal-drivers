@@ -9,7 +9,7 @@
 const SESSION_KEY = 'jdms_session_v1';
 const SMALL_UPLOAD = 5 * 1024 * 1024; // larger files are sent in pieces
 const READ_ACTIONS = new Set(['ping', 'whoami', 'bootstrap', 'activity', 'driverExtras', 'joiningFiles', 'joiningExtras', 'banFiles', 'banEvidence',
-  'allFiles', 'importBatches', 'importRows', 'fileData', 'fileChunk', 'thumbs', 'photoThumbs', 'driverPhotos', 'photosWithoutVersions', 'faceIndex', 'vehicleIndex', 'careData', 'careHistory']);
+  'allFiles', 'importBatches', 'importRows', 'fileData', 'fileChunk', 'thumbs', 'photoThumbs', 'driverPhotos', 'photosWithoutVersions', 'faceIndex', 'vehicleIndex', 'careData', 'careHistory', 'undoList']);
 
 const Session = {
   token: null,
@@ -57,6 +57,7 @@ const DataCache = {
 
 let onSignedOut = null; // set by main.js: shows the sign-in page
 let onSync = null; // set by core.js: puts the records a save sends back into the lists on screen
+let onUndo = null; // set by core.js: what was just saved can be undone
 let apiInFlight = 0; // requests still waiting for an answer (an automatic update waits for these)
 async function api(action, args = {}) {
   apiInFlight++;
@@ -90,6 +91,7 @@ async function apiCall(action, args) {
     throw err;
   }
   if (out.sync && onSync) { try { onSync(out.sync); } catch (e) { console.error('sync', e); } }
+  if (out.undo && onUndo) onUndo(action, out.undo);
   return out.data;
 }
 // lists can arrive as { __cols: [...], __rows: [[...]] } (a third of the size): back to records

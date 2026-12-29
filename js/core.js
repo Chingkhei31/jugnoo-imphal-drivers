@@ -25,9 +25,9 @@ const JOIN = {
   verification_pending: ['Registration in Progress', 'purple'], approved: ['Approved', 'purple'],
   registered: ['Joined', 'green'], rejected: ['Not Joined', 'red'], on_hold: ['On Hold', 'grey']
 };
-// New Registration: the stage shown to staff. Transferred = Joined and linked to a driver record.
+// New Registration: the stage shown to staff. Transferred = Joined and moved to the Driver Database (no longer in the list).
 const REG = { new: ['New Visitor', 'blue'], progress: ['Registration in Progress', 'purple'], documents: ['Documents Pending', 'amber'], joined: ['Joined', 'green'], not_joined: ['Not Joined', 'red'],
-  transferred: ['Transferred to Driver Database', 'dark'] };
+  transferred: ['Moved to Driver Database', 'dark'] };
 const REG_OF = { new_enquiry: 'new', documents_pending: 'documents', registered: 'joined', rejected: 'not_joined' };
 const regStage = (j) => (j.converted_driver_id ? 'transferred' : REG_OF[j.joining_status] || 'progress');
 const regPill = (j) => pill(REG[regStage(j)][0], REG[regStage(j)][1]);
@@ -70,7 +70,7 @@ const ACTION_LABEL = {
   'driver.activated': 'Driver set Active', 'driver.deactivated': 'Driver set Inactive', 'driver.category_changed': 'Main category changed',
   'driver.category_added': 'Service category added', 'driver.category_removed': 'Service category removed',
   'joining.created': 'Office visit recorded', 'joining.visit': 'Visited again', 'joining.updated': 'Registration edited', 'joining.status_changed': 'Registration status changed',
-  'joining.converted': 'Moved to Driver Database', 'joining.deleted': 'Joining record deleted',
+  'undo.done': 'Change undone', 'undo.redone': 'Change done again', 'joining.converted': 'Moved to Driver Database', 'joining.deleted': 'Joining record deleted',
   'ban.created': 'Ban recorded', 'ban.verified': 'Ban verified', 'ban.rejected': 'Ban rejected', 'ban.cancelled': 'Ban cancelled',
   'ban.unbanned': 'Ban closed (unbanned)', 'evidence.uploaded': 'Evidence uploaded',
   'unban.requested': 'Unban requested', 'unban.approved': 'Unban approved', 'unban.rejected': 'Unban rejected',
@@ -180,6 +180,7 @@ function driverBanBadge(d) {
 }
 
 const ICON = {
+  undo: '<svg viewBox="0 0 24 24"><path d="M9 7L4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 0 12h-2" transform="translate(0 -4)"/></svg>',
   chat: '<svg viewBox="0 0 24 24"><path d="M4 19.5l1.3-3.6A8 8 0 1 1 8.6 19z"/><path d="M9 9.5c.3 1.7 1.8 3.6 3.6 4.4l1.3-1 1.8.9"/></svg>',
   camera: '<svg viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13.5" r="3.5"/></svg>',
   filter: '<svg viewBox="0 0 24 24"><path d="M4 5h16l-6 8v5l-4 2v-7z"/></svg>',
@@ -351,12 +352,30 @@ async function withBusy(btn, label, fn) {
 }
 
 // ---------------------------------------------------------------- toasts
-function toast(msg, type = '') {
+// After a save the message has an Undo button. The server says what can be undone; the next "saved" message takes it.
+const undoWait = { list: [], files: [], own: {}, timer: null };
+const UNDO_FILES = ['uploadFile', 'uploadChunk', 'uploadFinish'], UNDO_OWN = ['undo', 'moveJoined'];
+onUndo = (action, list) => {
+  if (UNDO_OWN.includes(action)) { (undoWait.own[action] = undoWait.own[action] || []).push(...list); return; }
+  if (UNDO_FILES.includes(action)) { undoWait.files.push(...list); return; } // uploads finish in the background: their own message takes them
+  undoWait.list.push(...list);
+  clearTimeout(undoWait.timer);
+  undoWait.timer = setTimeout(() => { if (undoWait.list.length) toast('Saved.', 'ok'); }, 1200);
+};
+const takeUndo = (action) => (undoWait.own[action] || []).splice(0);
+function toast(msg, type = '', opts = {}) {
   const t = document.createElement('div');
   t.className = 'toast ' + type;
   t.textContent = msg;
+  const undo = opts.undo || (type === 'ok' ? (opts.files ? undoWait.files : undoWait.list).splice(0) : []);
+  if (undo.length) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = opts.redo ? 'Redo' : 'Undo';
+    b.onclick = () => { t.remove(); undoNow(undo.map((e) => e.id), !!opts.redo); };
+    t.appendChild(b);
+  }
   $('#toasts').appendChild(t);
-  setTimeout(() => t.remove(), type === 'err' ? 7000 : 3500);
+  setTimeout(() => t.remove(), undo.length ? 10000 : type === 'err' ? 7000 : 3500);
 }
 
 // ---------------------------------------------------------------- modals

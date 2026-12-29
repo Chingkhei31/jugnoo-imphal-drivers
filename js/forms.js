@@ -122,7 +122,7 @@ async function quickDriverUpdate(d, patch, msg) {
 
 async function deleteDriver(d) {
   if (d.ban_count) return toast('This driver has ban records, so the driver cannot be deleted. Set them Inactive instead.', 'err');
-  if (!(await confirmBox(`Delete <b>${esc(d.full_name)}</b> permanently? The full record is kept in the activity log, but the driver will disappear from all lists. Their documents are kept in Google Drive under "Removed files". Usually it is better to set the driver <b>Inactive</b>.`, { ok: 'Delete driver', danger: true }))) return;
+  if (!(await confirmBox(`Delete <b>${esc(d.full_name)}</b>? The driver will disappear from all lists. The full record is kept in the activity log, and an Admin can undo this for 30 days. Their documents are kept in Google Drive under "Removed files". Usually it is better to set the driver <b>Inactive</b>.`, { ok: 'Delete driver', danger: true }))) return;
   try { await api('deleteDriver', { id: d.id }); } catch (e) { return toast(errMsg(e), 'err'); }
   await afterSave(['drivers', 'joining']);
   toast('Driver deleted.', 'ok');
@@ -149,7 +149,7 @@ function joiningForm(j = {}, preset = {}) {
   ].filter(([, x]) => x);
   const info = isNew ? '' : `<div class="visit-info small muted">Registration no. <b class="mono">${j.serial_no}</b> · <b>${plural(visitCount(j), 'visit')}</b> · last ${esc(fmtDate(j.visit_date) || j.visit_date_text || 'date not recorded')} · recorded ${esc(fmtDateTime(j.created_at))}${j.created_by_name ? ' by ' + esc(j.created_by_name) : j.source === 'import' ? ` (from ${esc(j.source_sheet || 'old sheet')})` : ''}</div>`;
   const body = `${info}
-    ${linked ? `<div class="banner green"><span>Transferred to the Driver Database: <a href="#/driver/${linked.id}" data-close><b>${esc(linked.full_name)}</b> · Driver ID ${esc(linked.driver_uid || 'not recorded')}</a>${j.converted_at ? `<br><span class="small">${esc(fmtDateTime(j.converted_at))}${j.converted_by_name ? ' by ' + esc(j.converted_by_name) : ''} · registration no. ${j.serial_no}</span>` : ''}</span></div>` : ''}
+    ${linked ? `<div class="banner green"><span>Moved to the Driver Database: <a href="#/driver/${linked.id}" data-close><b>${esc(linked.full_name)}</b> · Driver ID ${esc(linked.driver_uid || 'not recorded')}</a>${j.converted_at ? `<br><span class="small">${esc(fmtDateTime(j.converted_at))}${j.converted_by_name ? ' by ' + esc(j.converted_by_name) : ''} · registration no. ${j.serial_no}</span>` : ''}</span></div>` : ''}
     ${match ? `<div class="banner amber">This phone number matches registered driver <a href="#/driver/${match.id}" data-close><b>${esc(match.full_name)}</b></a>. It may be the same person.</div>` : ''}
     <div id="visit-dup"></div>
     <form class="form" novalidate>
@@ -164,7 +164,7 @@ function joiningForm(j = {}, preset = {}) {
     ${field('His response', `<input name="response" list="visit-responses" maxlength="300" value="${val(v.response)}" autocomplete="off" placeholder="Choose or type">
       <datalist id="visit-responses">${VISIT_RESPONSES.map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist>`, { hint: 'Pick a common answer or type your own.' })}
     ${field('Registration status', linked || j.converted_driver_id ? selectHTML('joining_status', [['registered', REG.transferred[0]]], 'registered', { attrs: 'disabled' })
-      : selectHTML('joining_status', ['new_enquiry', 'verification_pending', 'documents_pending', 'registered', 'rejected'].concat(['approved', 'on_hold'].filter((k) => k === v.joining_status)).map((k) => [k, JOIN[k][0]]), v.joining_status || 'new_enquiry', { req: true }), { req: true, hint: linked ? 'Linked to a driver profile.' : 'Joined puts the person in Joined Registrations, ready to move to the Driver Database.' })}
+      : selectHTML('joining_status', ['new_enquiry', 'verification_pending', 'documents_pending', 'registered', 'rejected'].concat(['approved', 'on_hold'].filter((k) => k === v.joining_status)).map((k) => [k, JOIN[k][0]]), v.joining_status || 'new_enquiry', { req: true }), { req: true, hint: linked ? 'Linked to a driver profile.' : 'Joined puts the person in the Joined list, ready to move to the Driver Database.' })}
     ${field('Assigned admin', selectHTML('handled_by', staffOptions(v.handled_by), v.handled_by, { blank: isNew ? 'Me (automatic)' : 'Not assigned' }))}
     ${field('Remark', `<textarea name="remarks" rows="3">${val(v.remarks)}</textarea>`, { full: true })}
     <details class="full visit-more" ${!isNew && j.document_count ? 'data-docs' : ''}><summary>More details</summary>
@@ -232,7 +232,7 @@ function joiningForm(j = {}, preset = {}) {
   const c = m.el.querySelector('[data-conv]'); if (c) c.onclick = () => { m.close(); transferForm(j); };
   const del = m.el.querySelector('[data-del]');
   if (del) del.onclick = async () => {
-    if (!(await confirmBox(`Delete the registration of <b>${esc(j.full_name)}</b>? It is kept in the activity log.`, { danger: true, ok: 'Delete' }))) return;
+    if (!(await confirmBox(`Delete the registration of <b>${esc(j.full_name)}</b>? An Admin can undo this for 30 days.`, { danger: true, ok: 'Delete' }))) return;
     try { await api('deleteJoining', { id: j.id }); } catch (e) { return toast(errMsg(e), 'err'); }
     m.close(); await afterSave(['joining']); toast('Registration deleted.', 'ok'); render();
   };
@@ -280,8 +280,8 @@ function transferForm(j) {
     }
     await afterSave(['drivers', 'joining']);
     render();
-    openModal({ title: d.already ? 'Already transferred' : linkedTo ? 'Registration linked' : 'Moved to the Driver Database', body: `<div class="banner green" style="margin-top:0"><b>${d.already ? 'This registration was already moved' + (d.transferred_by ? ' by ' + esc(d.transferred_by) : '') + '. No second driver was made.' : linkedTo ? 'The registration is linked to the existing driver. No second driver was made.' : 'One new driver record was made.'}</b></div>
-      <dl class="kv"><div><dt>Driver</dt><dd class="v" style="margin:0">${esc(d.full_name || '')}</dd></div><div><dt>Driver ID</dt><dd class="v mono" style="margin:0">${esc(d.driver_uid || 'not recorded')}</dd></div><div><dt>Registration no.</dt><dd class="v mono" style="margin:0">${j.serial_no}</dd></div><div><dt>Transfer status</dt><dd class="v" style="margin:0">${REG.transferred[0]}</dd></div></dl>`,
+    openModal({ title: d.already ? 'Already moved' : linkedTo ? 'Registration linked' : 'Moved to the Driver Database', body: `<div class="banner green" style="margin-top:0"><b>${d.already ? 'This registration was already moved' + (d.transferred_by ? ' by ' + esc(d.transferred_by) : '') + '. No second driver was made.' : linkedTo ? 'The registration is linked to the existing driver. No second driver was made.' : 'One new driver record was made.'}</b></div>
+      <dl class="kv"><div><dt>Driver</dt><dd class="v" style="margin:0">${esc(d.full_name || '')}</dd></div><div><dt>Driver ID</dt><dd class="v mono" style="margin:0">${esc(d.driver_uid || 'not recorded')}</dd></div><div><dt>Registration no.</dt><dd class="v mono" style="margin:0">${j.serial_no}</dd></div><div><dt>Status</dt><dd class="v" style="margin:0">${REG.transferred[0]}</dd></div></dl>`,
       footer: `<button class="btn" data-close>Done</button><a class="btn primary" href="#/driver/${d.id}" data-close>Open driver profile</a>` });
   });
 }
@@ -388,7 +388,7 @@ function uploadEvidence(ban, files, note) {
   const who = `${ban.driver_name || (S.byId.get(ban.driver_id) || {}).full_name || 'Driver'} · Ban #${ban.ban_no}`;
   return queueUploads(files.map((f) => ({ file: f.file, target: { kind: 'ban_evidence', ban_id: ban.id }, docType: f.type, note_text: note || null, label: 'Evidence · ' + who })), {
     onSettled: async (okN, failN) => {
-      if (okN) toast(`${plural(okN, 'evidence file')} saved for Ban #${ban.ban_no}.`, 'ok');
+      if (okN) toast(`${plural(okN, 'evidence file')} saved for Ban #${ban.ban_no}.`, 'ok', { files: true });
       if (failN) toast(`${plural(failN, 'evidence file')} for Ban #${ban.ban_no} not uploaded. Open Uploads at the bottom of the screen and press Retry.`, 'err');
       if (okN) { await reloadBans(); if (S.page === 'bans' || S.page === 'driver') render(); }
     }
