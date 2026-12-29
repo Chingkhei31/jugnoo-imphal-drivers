@@ -3,9 +3,8 @@
 
 // ---------------------------------------------------------------- driver
 function driverForm(d = {}, preset = {}) {
-  const isNew = !d.id;
+  const isNew = !d.id, newId = uid();
   const v = Object.assign({}, preset, d);
-  const me = S.me.staff_id;
   const body = `<form class="form" novalidate>
     ${field('Driver name', `<input name="full_name" required value="${val(v.full_name)}" autocomplete="off">`, { req: true })}
     ${field('Driver ID / UID', `<input name="driver_uid" value="${val(v.driver_uid)}" inputmode="numeric" autocomplete="off">`, { hint: 'Jugnoo Driver ID. Must be unique.' })}
@@ -95,15 +94,17 @@ function driverForm(d = {}, preset = {}) {
       if (same.length) flags.same_phone_ok = true; // the server checks again and keeps a note of it
     }
     let res;
-    try { res = await api('saveDriver', Object.assign({ id: isNew ? null : d.id, row }, flags)); } catch (e) {
+    try { res = isNew ? await api('saveDriver', Object.assign({ id: null, new_id: newId, row }, flags)) : await saveEdit('saveDriver', Object.assign({ id: d.id, row }, flags), d); } catch (e) {
       if (e.code === 'dup_registration') { // joined at the office, not moved yet
         const c = await chooseBox('Already in New Registration', esc(e.message), [['open', 'Open that registration', 'primary'], ['add', 'Different person, add anyway']]);
         const j = S.joining.find((x) => x.id === e.info.id);
         if (c === 'open' && j) { setTimeout(() => transferForm(j), 0); return true; }
         if (c !== 'add') return false;
-        res = await api('saveDriver', Object.assign({ row, registration_ok: true }, flags));
+        res = await api('saveDriver', Object.assign({ new_id: newId, row, registration_ok: true }, flags));
       } else throw e;
     }
+    if (!res) return false;
+    if (res.unchanged) { toast('No changes to save.'); render(); return true; }
     await afterSave(['drivers']);
     toast(isNew ? 'Driver added.' : 'Changes saved.', 'ok');
     if (isNew) location.hash = '#/driver/' + res.id; else render();
@@ -114,7 +115,7 @@ const quickBusy = new Set(); // one quick change per driver at a time (no double
 async function quickDriverUpdate(d, patch, msg) {
   if (!d || quickBusy.has(d.id)) return;
   quickBusy.add(d.id);
-  try { await api('patchDriver', { id: d.id, patch }); } catch (e) { return toast(errMsg(e), 'err'); } finally { quickBusy.delete(d.id); }
+  try { if (!(await saveEdit('patchDriver', { id: d.id, patch }, d, 'patch'))) return render(); } catch (e) { return toast(errMsg(e), 'err'); } finally { quickBusy.delete(d.id); }
   await afterSave(['drivers']);
   toast(msg, 'ok');
   render();
@@ -138,7 +139,7 @@ function visitDupOf(mobile, uid, selfId) {
 }
 function joiningDetail(j) { joiningForm(j); }
 function joiningForm(j = {}, preset = {}) {
-  const isNew = !j.id;
+  const isNew = !j.id, newId = uid(), visitId = uid();
   const v = Object.assign({ visit_date: todayIST(), visit_count: 1, called: 'no' }, preset, j);
   const linked = j.converted_driver_id ? S.byId.get(j.converted_driver_id) : null;
   const match = !isNew && !linked && j.matching_driver_id ? S.byId.get(j.matching_driver_id) : null;
@@ -214,7 +215,10 @@ function joiningForm(j = {}, preset = {}) {
       if (reg && !(await confirmBox(`This phone number belongs to registered driver <b>${esc(reg.full_name)}</b> (${esc(reg.driver_uid || 'no ID')}, ${esc(catNames(reg))}). Save the visit anyway?`, { ok: 'Save anyway' }))) return false;
     }
     if (isNew && dup) delete row.visit_count;
-    const r = await api('saveJoining', { id: isNew ? null : j.id, row });
+    if (!isNew && row.visit_count === visitCount(j)) delete row.visit_count; // not changed: a visit recorded meanwhile stays counted
+    const r = isNew ? await api('saveJoining', { id: null, new_id: newId, row }) : await saveEdit('saveJoining', { id: j.id, row }, j);
+    if (!r) return false;
+    if (r.unchanged) { toast('No changes to save.'); render(); return true; }
     await afterSave(['joining']);
     toast(r && r.merged ? `Repeat visit recorded for ${dup ? dup.full_name : row.full_name} – now ${plural(r.visit_count, 'visit')}.` : isNew ? 'Registration saved.' : 'Changes saved.', 'ok');
     render();
@@ -223,7 +227,7 @@ function joiningForm(j = {}, preset = {}) {
   m.el.querySelector('[data-visit]').onclick = async (e) => {
     const b = e.currentTarget; b.disabled = true;
     try {
-      const r = await api('recordVisit', { id: j.id });
+      const r = await api('recordVisit', { id: j.id, new_id: visitId });
       await afterSave(['joining']);
       toast(`Visit recorded – ${j.full_name} has now visited ${r.visit_count} times.`, 'ok');
       m.close(); render();
@@ -296,7 +300,7 @@ function rawDetails(od) {
 // ---------------------------------------------------------------- bans
 function banForm(driver) {
   let chosen = driver || null;
-  const files = []; // {file, type, url}
+  const newId = uid(), files = []; // {file, type, url}
   const body = `<form class="form" novalidate>
     <div class="f full"><span class="lab">Driver <span class="req" style="color:var(--red)">*</span></span><div id="ban-driver"></div></div>
     ${field('Ban date', `<input type="date" name="ban_date" required value="${todayIST()}">`, { req: true })}
@@ -370,6 +374,7 @@ function banForm(driver) {
       if (!(await confirmBox(`${esc(chosen.full_name)} already has ${chosen.ban_state === 'active' ? 'an active ban' : 'a ban waiting for verification'}. Record another ban?`, { ok: 'Record another ban', danger: true }))) return false;
     }
     const ban = await api('createBan', {
+      new_id: newId, // pressed again after a lost answer: still one ban
       driver_id: chosen.id, ban_date: fd.ban_date, duration_days: days, duration_label: label,
       reason_category: fd.reason_category, reason: fd.reason.trim(), details: (fd.details || '').trim() || null,
       no_evidence_note: fd.no_evidence ? ((fd.no_evidence_note || '').trim() || 'Evidence not available') : null
@@ -569,7 +574,7 @@ function staffForm(s = {}) {
     const row = { full_name: fd.full_name.trim(), role: fd.role, phone: (fd.phone || '').trim() || null };
     if (!linked) row.email = (fd.email || '').trim().toLowerCase() || null;
     if (!isNew) row.is_active = !!fd.is_active;
-    await api('saveStaff', { id: isNew ? null : s.id, row });
+    if (isNew) await api('saveStaff', { id: null, row }); else if (!(await saveEdit('saveStaff', { id: s.id, row }, s))) return false;
     await afterSave(['staff']);
     toast('Saved.', 'ok'); render();
   });

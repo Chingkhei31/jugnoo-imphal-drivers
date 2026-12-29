@@ -47,13 +47,15 @@ const kvHTML = (pairs) => `<dl class="kv">${pairs.map(([k, v]) => `<div><dt>${es
 
 // ---------------------------------------------------------------- loading
 const CARE = { at: 0, loading: null, more: false, all: false, err: '' };
-function forgetCare() { S.incidents = null; S.feedback = null; S.complaints = null; cmpDetail.clear(); Object.assign(CARE, { at: 0, loading: null, more: false, all: false, err: '' }); }
+function forgetCare() { S.incidents = null; S.feedback = null; S.complaints = null; cmpDetail.clear(); Object.assign(CARE, { at: 0, loading: null, more: false, all: false, err: '', key: null }); }
 function loadCare(force) {
   if (CARE.loading) return CARE.loading;
   if (S.incidents && !force && Date.now() - CARE.at < 60000) return Promise.resolve();
   const tk = Session.token, seq = S.syncSeq || 0;
-  const run = api('careData', { all: CARE.all }).then((d) => {
+  const run = api('careData', { all: CARE.all, have: S.incidents ? CARE.key : null }).then((d) => {
     if (!S.me || Session.token !== tk) return;
+    if (d.same) { CARE.at = Date.now(); CARE.err = ''; return; } // nothing changed since the last time
+    CARE.key = d.key || null;
     ['incidents', 'feedback', 'complaints'].forEach((k) => putList(k, unpackRows(d[k]) || [], d.t || 0));
     CARE.at = (S.syncSeq || 0) === seq ? Date.now() : 0; // something was saved meanwhile: read once more
     CARE.more = !!d.more; CARE.err = '';
@@ -298,7 +300,7 @@ function incidentForm(i) {
     if (!isNew) {
       row = changedOnly(row, i);
       if (!Object.keys(row).length) return true;
-      await api('saveIncident', { id: i.id, row });
+      if (!(await saveEdit('saveIncident', { id: i.id, row }, i))) return false;
       toast('Changes saved.', 'ok'); render(); return true;
     }
     const miss = blankNames(row, { ride_id: 'Ride ID', customer_mobile: 'customer phone number', driver_uid: 'Driver ID' });
@@ -393,7 +395,7 @@ function caseForm(i) {
     const row = changedOnly(formRow(fd, ['status', 'assigned_to', 'contact_required', 'contacted', 'problem_confirmed', 'follow_up_date', 'customer_feedback', 'investigation', 'further_action', 'final_remarks']), i);
     if (!Object.keys(row).length) return true;
     if (row.status === 'closed' && !(await confirmBox(`Close <b>${incNo(i)}</b>? Confirm that no further action is needed.${incNeedsCall(Object.assign({}, i, row, { status: 'new' })) ? '<br><br>The customer has not been contacted yet.' : ''}`, { ok: 'Close incident', title: 'Close incident' }))) return false;
-    await api('saveIncident', { id: i.id, note: (fd.note || '').trim() || null, row });
+    if (!(await saveEdit('saveIncident', { id: i.id, note: (fd.note || '').trim() || null, row }, i))) return false;
     toast(row.status === 'closed' ? 'Incident closed.' : done && row.status ? 'Incident reopened.' : 'Changes saved.', 'ok'); render();
   });
 }
@@ -504,7 +506,7 @@ function feedbackForm(b, inc, prev) {
     let row = formRow(fd, RIDE_KEYS.concat(['ride_date', 'call_date', 'call_time', 'called_by', 'call_outcome', 'feedback', 'feedback_category', 'satisfaction', 'further_action_required', 'follow_up_date', 'action_taken', 'remarks', 'status']));
     if (!isNew) {
       row = changedOnly(row, b);
-      if (Object.keys(row).length) await api('saveFeedback', { id: b.id, row });
+      if (Object.keys(row).length && !(await saveEdit('saveFeedback', { id: b.id, row }, b))) return false;
       toast('Changes saved.', 'ok'); render(); return true;
     }
     const miss = blankNames(row, { ride_id: 'Ride ID', customer_name: 'customer name', customer_mobile: 'customer phone number', driver_name: 'driver name', driver_uid: 'Driver ID' });

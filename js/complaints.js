@@ -396,7 +396,7 @@ function complaintForm(kind, c, preset = {}) {
     if (!isNew) {
       row = changedOnly(row, c);
       if (!Object.keys(row).length) return true;
-      await api('saveComplaint', { id: c.id, row });
+      if (!(await saveEdit('saveComplaint', { id: c.id, row }, c))) return false;
       toast('Changes saved.', 'ok'); render(); return true;
     }
     if (!drv && !row.driver_name && !row.customer_name && !row.customer_mobile && !row.ride_id) throw new Error('Enter at least the customer, the Ride ID or the driver.');
@@ -453,7 +453,7 @@ ACT['cmp-follow'] = (el) => {
   });
 };
 ACT['cmp-start'] = (el) => withBusy(el, 'Saving…', async () => {
-  try { await api('saveComplaint', { id: el.dataset.id, row: { status: 'investigating' } }); toast('Status changed to Investigating.', 'ok'); } catch (e) { toast(errMsg(e), 'err'); }
+  try { if (!(await saveEdit('saveComplaint', { id: el.dataset.id, row: { status: 'investigating' } }, cmpById(el.dataset.id) || {}))) return; toast('Status changed to Investigating.', 'ok'); } catch (e) { toast(errMsg(e), 'err'); }
 }).then(() => render());
 ACT['cmp-status'] = (el) => {
   const c = cmpById(el.dataset.id); if (!c) return;
@@ -473,7 +473,7 @@ ACT['cmp-status'] = (el) => {
     const row = changedOnly(formRow(fd, ['status', 'assigned_to', 'action_taken', 'internal_remarks', 'resolution']), c);
     if (!Object.keys(row).length) return true;
     if (row.status === 'rejected' && !(await confirmBox(`Reject <b>${cmpNo(c)}</b>? It stays in the records as Rejected.`, { ok: 'Reject complaint', danger: true }))) return false;
-    await api('saveComplaint', { id: c.id, note: (fd.note || '').trim() || null, row });
+    if (!(await saveEdit('saveComplaint', { id: c.id, note: (fd.note || '').trim() || null, row }, c))) return false;
     toast('Changes saved.', 'ok'); render();
   });
 };
