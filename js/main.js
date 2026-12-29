@@ -30,12 +30,9 @@ const NAV = [
   { r: 'driver-complaints', label: 'Driver Complaints', icon: 'flag', count: () => cmpOpenN('driver'), alert: true, on: (r) => r.name === 'complaint' && (cmpById(r.id) || {}).kind === 'driver' },
   { r: 'complaint-reports', label: 'Complaint Reports', icon: 'chart' },
   { sec: 'Reckless & Irregular Drivers' },
-  { r: 'reckless', label: 'Overview', icon: 'shield' },
+  { r: 'reckless', label: 'Overview', icon: 'shield', on: (r) => ['reckless-warnings', 'reckless-bans', 'reckless-repeat'].includes(r.name) }, // these three open from the buttons on the Overview
   { r: 'reckless-drivers', label: 'All Recorded Drivers', icon: 'users', on: (r) => r.name === 'reckless-import' },
   { r: 'reckless-cases', label: 'Incident Records', icon: 'alert', count: () => rcOpenN(), alert: true, on: (r) => r.name === 'case' },
-  { r: 'reckless-warnings', label: 'Warning History', icon: 'flag' },
-  { r: 'reckless-bans', label: 'Ban & Unban History', icon: 'ban' },
-  { r: 'reckless-repeat', label: 'Repeat Offenders', icon: 'log' },
   { r: 'reckless-reports', label: 'Reports', icon: 'chart' },
   { sec: 'Bans' },
   { r: 'bans', label: 'Ban management', icon: 'ban', count: () => S.bans.filter((b) => b.effective_status === 'pending_verification' || b.unban_due).length, alert: true },
@@ -289,7 +286,7 @@ async function refreshInBackground() {
 // ---------------------------------------------------------------- automatic updates
 // The version of this copy of the app. When a new version is published, change it here,
 // in version.json and in every ?v= in index.html, all to the same value.
-const APP_VERSION = '2026-12-30.1';
+const APP_VERSION = '2026-12-30.2';
 const UPDATE_KEY = 'jdms_update_try';
 let updateTimer = null;
 let updateNoted = false;
