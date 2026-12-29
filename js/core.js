@@ -84,7 +84,9 @@ const ACTION_LABEL = {
   'vehicle.search': 'Vehicle photo search', 'vehicle.confirmed': 'Vehicle confirmed (vehicle search)', 'vehicle.index_updated': 'Vehicle photo search prepared',
   'incident.created': 'Incident added', 'incident.updated': 'Incident edited', 'incident.status_changed': 'Incident status changed', 'incident.closed': 'Incident closed', 'incident.reopened': 'Incident reopened',
   'incident.call': 'Call recorded', 'incident.push': 'Push notification recorded', 'incident.call_push': 'Call and push notification recorded', 'incident.action': 'Incident action recorded',
-  'feedback.created': 'Feedback call added', 'feedback.updated': 'Feedback call edited', 'driver.duplicate_warning': 'Duplicate driver warning'
+  'feedback.created': 'Feedback call added', 'feedback.updated': 'Feedback call edited', 'driver.duplicate_warning': 'Duplicate driver warning',
+  'complaint.created': 'Complaint registered', 'complaint.updated': 'Complaint edited', 'complaint.status_changed': 'Complaint status changed', 'complaint.reopened': 'Complaint reopened', 'complaint.followup': 'Complaint follow-up added',
+  'complaint.evidence': 'Complaint evidence added', 'complaint.evidence_removed': 'Complaint evidence removed', 'complaint.removed': 'Complaint removed', 'complaint.restored': 'Complaint brought back'
 };
 
 // ---------------------------------------------------------------- helpers
@@ -320,6 +322,7 @@ function applySync(s) {
   merge('joining', s.joining, (a, b) => b.serial_no - a.serial_no);
   if (S.incidents) merge('incidents', s.incidents, (a, b) => b.inc_no - a.inc_no);
   if (S.feedback) merge('feedback', s.feedback, (a, b) => b.fb_no - a.fb_no);
+  if (S.complaints) merge('complaints', s.complaints, (a, b) => tsOf(b.created_at) - tsOf(a.created_at) || b.cmp_no - a.cmp_no);
   if (s.staff && newer('staff', '*')) S.staff = s.staff;
   if (s.settings && newer('settings', '*')) S.settings = s.settings;
   if (s.vehicle_models && newer('vehicle_models', '*')) S.vehicle_models = s.vehicle_models;
@@ -541,6 +544,7 @@ async function exportWorkbook(fname, sheets) { // sheets: [{name, cols, rows}]
   const wb = XLSX.utils.book_new();
   for (const sh of sheets) {
     const ws = XLSX.utils.json_to_sheet(rowsToObjects(sh.cols, sh.rows), { header: sh.cols.map(([l]) => l) });
+    ws['!cols'] = sh.cols.map(([l]) => ({ wch: Math.min(40, Math.max(10, l.length + 2)) }));
     XLSX.utils.book_append_sheet(wb, ws, sh.name.slice(0, 31));
   }
   XLSX.writeFile(wb, fname + '.xlsx');

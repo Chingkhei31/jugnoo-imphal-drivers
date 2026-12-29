@@ -59,7 +59,7 @@ const ACTION_GROUPS = [
   ['driver.', 'All driver changes'], ['driver.verification_verified', 'Driver verified'], ['driver.whatsapp_added', 'Added to WhatsApp'],
   ['ban.', 'Bans'], ['evidence.', 'Evidence'], ['file.', 'Documents'], ['photo.', 'Photos'], ['unban.', 'Unbans'], ['staff.', 'Staff'], ['settings.', 'Settings'], ['vehicle_model.', 'Vehicle models'], ['import.', 'Imports'], ['face.', 'Driver photo search'], ['vehicle.', 'Vehicle photo search'],
   ['incident.', 'Ride incidents: all'], ['incident.call', 'Calls recorded'], ['incident.push|incident.call_push', 'Push notifications recorded'], ['incident.closed|incident.reopened', 'Incidents closed / reopened'],
-  ['feedback.', 'Customer feedback calls'], ['undo.', 'Undone changes'], ['joining.status_changed', 'Registration status changed'], ['joining.converted', 'Moved to Driver Database'], ['driver.duplicate_warning', 'Duplicate warnings']
+  ['complaint.', 'Complaints: all'], ['complaint.created', 'Complaints registered'], ['complaint.followup', 'Complaint follow-ups'], ['feedback.', 'Customer feedback calls'], ['undo.', 'Undone changes'], ['joining.status_changed', 'Registration status changed'], ['joining.converted', 'Moved to Driver Database'], ['driver.duplicate_warning', 'Duplicate warnings']
 ];
 function pageActivity() {
   const f = F('activity');
@@ -100,10 +100,10 @@ function drawActivity() {
   const bump = (id, name, k) => { if (!per.has(id)) per.set(id, { name, c: {} }); const p = per.get(id); p.c[k] = (p.c[k] || 0) + 1; };
   const map = { 'driver.created': 'added', 'driver.verification_verified': 'verified', 'driver.whatsapp_added': 'wa', 'joining.created': 'visits', 'joining.visit': 'visits',
     'joining.converted': 'converted', 'ban.created': 'bans', 'ban.verified': 'bver', 'ban.rejected': 'brej', 'ban.cancelled': 'brej', 'unban.requested': 'ureq', 'unban.approved': 'uapp', 'unban.rejected': 'urej', 'evidence.uploaded': 'ev',
-    'incident.created': 'inc', 'incident.call': 'iact', 'incident.push': 'iact', 'incident.call_push': 'iact', 'incident.action': 'iact', 'feedback.created': 'fb' };
+    'incident.created': 'inc', 'incident.call': 'iact', 'incident.push': 'iact', 'incident.call_push': 'iact', 'incident.action': 'iact', 'feedback.created': 'fb', 'complaint.created': 'cmp', 'complaint.followup': 'cfu' };
   for (const a of (S.activity || [])) if (map[a.action] && a.actor_id && (!f.staff || a.actor_id === f.staff)) bump(a.actor_id, a.actor_name, map[a.action]);
   const cols = [['added', 'Drivers added'], ['verified', 'Drivers verified'], ['wa', 'Added to WhatsApp'], ['visits', 'Office visits'], ['converted', 'Moved to Driver Database'],
-    ['inc', 'Incidents added'], ['iact', 'Incident actions'], ['fb', 'Feedback calls'],
+    ['inc', 'Incidents added'], ['iact', 'Incident actions'], ['fb', 'Feedback calls'], ['cmp', 'Complaints registered'], ['cfu', 'Complaint follow-ups'],
     ['bans', 'Bans recorded'], ['ev', 'Evidence uploaded'], ['bver', 'Bans verified'], ['brej', 'Bans rejected / cancelled'], ['ureq', 'Unban requests'], ['uapp', 'Unbans approved'], ['urej', 'Unbans rejected']];
   const people = [...per.values()].sort((a, b) => a.name.localeCompare(b.name));
   // all-time credit stored on driver records (includes the old spreadsheet)
@@ -390,6 +390,7 @@ ACT.backup = async (el) => {
       { name: 'Drivers (raw)', cols: j(drivers), rows: drivers },
       { name: 'Joining', cols: j(joining), rows: joining },
       { name: 'Bans', cols: j(S.bans), rows: S.bans },
+      { name: 'Complaints', cols: j(S.complaints || []), rows: S.complaints || [] },
       { name: 'Files', cols: j(ev), rows: ev },
       { name: 'Unbans', cols: j(S.unbans), rows: S.unbans },
       { name: 'Staff', cols: j(S.staff), rows: S.staff },

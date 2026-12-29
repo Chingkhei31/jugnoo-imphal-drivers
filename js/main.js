@@ -2,6 +2,7 @@
 'use strict';
 
 // ---------------------------------------------------------------- routing
+const ID_PAGES = ['driver', 'incident', 'complaint', 'customer'];
 function parseRoute() {
   const h = location.hash.replace(/^#\/?/, '');
   const [path, qs] = h.split('?');
@@ -10,7 +11,7 @@ function parseRoute() {
   const name = parts[0] || 'dashboard';
   const r = { name, q, id: null, cat: null };
   if (name === 'drivers' || name === 'joining') r.cat = parts[1] ? (parts[1] === 'none' ? 'none' : SLUG_CAT[parts[1]] || null) : null;
-  if (name === 'driver' || name === 'incident') r.id = parts[1];
+  if (ID_PAGES.includes(name)) r.id = parts[1];
   return r;
 }
 
@@ -24,6 +25,10 @@ const NAV = [
   { sec: 'Rides and customers' },
   { r: 'incidents', label: 'Ride Incident Management', icon: 'alert', count: () => (S.incidents ? S.incidents.filter(incOpen).length : 0), alert: true },
   { r: 'feedback', label: 'Customer Feedback Calls', icon: 'phone', count: () => (S.feedback ? S.feedback.filter(fbOpen).length : 0), alert: true },
+  { sec: 'Complaints' },
+  { r: 'customer-complaints', label: 'Customer Complaints', icon: 'flag', count: () => cmpOpenN('customer'), alert: true, on: (r) => r.name === 'complaint' && (cmpById(r.id) || {}).kind === 'customer' },
+  { r: 'driver-complaints', label: 'Driver Complaints', icon: 'flag', count: () => cmpOpenN('driver'), alert: true, on: (r) => r.name === 'complaint' && (cmpById(r.id) || {}).kind === 'driver' },
+  { r: 'complaint-reports', label: 'Complaint Reports', icon: 'chart' },
   { sec: 'Bans' },
   { r: 'bans', label: 'Ban management', icon: 'ban', count: () => S.bans.filter((b) => b.effective_status === 'pending_verification' || b.unban_due).length, alert: true },
   { r: 'unbans', label: 'Unban', icon: 'unban', count: () => S.unbans.filter((u) => u.approval_status === 'pending').length, alert: true },
@@ -38,7 +43,7 @@ function shell(inner) {
   const nav = NAV.map((n) => {
     if (n.sec) return `<div class="sec">${esc(n.sec)}</div>`;
     if (n.show && !n.show()) return '';
-    const on = r.name === n.r && (n.cat ? r.cat === n.cat : !(n.r === 'drivers' && r.cat)) || (n.r === 'drivers' && !n.cat && r.name === 'driver') || (n.r === 'incidents' && r.name === 'incident');
+    const on = r.name === n.r && (n.cat ? r.cat === n.cat : !(n.r === 'drivers' && r.cat)) || (n.r === 'drivers' && !n.cat && r.name === 'driver') || (n.r === 'incidents' && r.name === 'incident') || !!(n.on && n.on(r));
     const c = n.count ? n.count() : null;
     return `<a href="#/${n.r}${n.cat ? '/' + CAT_SLUG[n.cat] : ''}" class="${on ? 'on' : ''} ${n.sub ? 'sub' : ''}">${n.icon ? ICON[n.icon] : ''}<span>${esc(n.label)}</span>${c != null && (c > 0 || !n.alert) ? `<span class="cnt ${n.alert && c ? 'alert' : ''}">${num(c)}</span>` : ''}</a>`;
   }).join('');
@@ -73,6 +78,8 @@ const PAGES = {
   quality: { html: pageQuality, after: afterQuality },
   staff: { html: pageStaff },
   incidents: { html: pageIncidents }, incident: { html: () => pageIncident(S.route.id), after: afterIncident }, feedback: { html: pageFeedback },
+  complaints: { html: pageComplaints }, 'customer-complaints': { html: pageComplaints }, 'driver-complaints': { html: pageComplaints }, 'complaint-reports': { html: pageComplaintReports },
+  complaint: { html: () => pageComplaint(S.route.id), after: afterComplaint }, customer: { html: () => pageCustomer(S.route.id) },
   'photo-search': { html: () => PHOTO_PAGE.html(), after: () => PHOTO_PAGE.after() },
   'vehicle-search': { html: () => VEHICLE_PAGE.html(), after: () => VEHICLE_PAGE.after() }
 };
@@ -84,7 +91,7 @@ function render() {
   const page = PAGES[r.name] ? r.name : 'dashboard';
   // filters passed in the link (e.g. from dashboard tiles) replace the page's filters once
   if (location.hash !== lastHash && Object.keys(r.q).length) S.f[page] = Object.assign({}, r.q);
-  const changedPage = S.page !== page || (location.hash !== lastHash && (r.name === 'driver' || r.name === 'incident'));
+  const changedPage = S.page !== page || (location.hash !== lastHash && ID_PAGES.includes(r.name));
   lastHash = location.hash;
   S.route = r; S.page = page; S.redraw = null;
   const scroll = changedPage ? 0 : window.scrollY;
@@ -250,7 +257,7 @@ async function refreshInBackground() {
 // ---------------------------------------------------------------- automatic updates
 // The version of this copy of the app. When a new version is published, change it here,
 // in version.json and in every ?v= in index.html, all to the same value.
-const APP_VERSION = '2026-12-28.4';
+const APP_VERSION = '2026-12-29.1';
 const UPDATE_KEY = 'jdms_update_try';
 let updateTimer = null;
 let updateNoted = false;

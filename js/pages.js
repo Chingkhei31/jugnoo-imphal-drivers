@@ -78,15 +78,16 @@ function pageDashboard() {
   const filtered = f.cat || f.staff || f.from || f.to;
   const quick = [
     ['new-driver', ICON.plus, 'Add driver', 'primary'], ['new-joining', ICON.join, 'New Registration', ''], ['new-incident', ICON.alert, 'Add New Incident', ''], ['new-feedback', ICON.phone, 'Add Feedback Call', ''],
+    ['new-complaint', ICON.flag, 'Customer Complaint', '', '', 'customer'], ['new-complaint', ICON.flag, 'Driver Complaint', '', '', 'driver'],
     ['new-ban', ICON.ban, 'Record ban', ''], ['focus-search', ICON.search, 'Find a driver', '']
   ].concat(typeof photoSearchAllowed === 'function' && photoSearchAllowed() ? [['go', ICON.camera, 'Driver photo search', '', '#/photo-search'], ['go', ICON.car, 'Vehicle photo search', '', '#/vehicle-search']] : []);
 
   return `<div class="ph"><div><h1>Dashboard</h1><p>${esc(CFG.orgName || 'Jugnoo Imphal')} driver operations · updated ${esc(fmtDateTime(S.loadedAt))}</p></div>
     <div class="actions"><button class="btn" data-act="refresh">Refresh</button></div></div>
-  <div class="quick">${quick.map(([act, ic, label, cls, href]) => `<button type="button" class="qbtn ${cls}" data-act="${act}"${href ? ` data-href="${href}"` : ''}>${ic}<span>${esc(label)}</span></button>`).join('')}</div>
+  <div class="quick">${quick.map(([act, ic, label, cls, href, kind]) => `<button type="button" class="qbtn ${cls}" data-act="${act}"${href ? ` data-href="${href}"` : ''}${kind ? ` data-kind="${kind}"` : ''}>${ic}<span>${esc(label)}</span></button>`).join('')}</div>
   ${dateChips(f)}
   <div class="filters">${optSel('cat', f.cat, catOptions(), 'All categories')}${staffSelect('staff', f.staff)}${dateRange(f, 'Custom dates')}${clearBtn(f)}</div>
-  ${filtered ? '<p class="small muted" style="margin:-4px 0 12px">Date filter uses registration date (or date added) for drivers, visit date for registrations, incident date, call date, and ban / unban dates. "Currently banned" always shows today.</p>' : ''}
+  ${filtered ? '<p class="small muted" style="margin:-4px 0 12px">Date filter uses registration date (or date added) for drivers, visit date for registrations, complaint date, incident date, call date, and ban / unban dates. "Currently banned" always shows today.</p>' : ''}
   ${groups.map(dashGroup).join('')}<div id="dash-care">${careGroups(f)}</div>
   <div class="grid g2">
     <div class="card"><div class="card-h"><h2>Drivers by category</h2><a class="small" href="#/drivers">Open database →</a></div><div class="card-b">
@@ -298,6 +299,8 @@ function pageProfile(id) {
     { label: 'Remark', cls: 'wrap', get: (j) => esc(j.remarks || ''), nosort: true }
   ], joins, { rowAttrs: (j) => `class="click" data-act="joining" data-id="${j.id}"`, pageSize: 100, cards: true }) : '<div class="note">No office visit recorded for this driver.</div>'}
   ${joins.filter((j) => j.converted_driver_id === id).map(fromRegistration).join('')}
+  <div class="sec-title" id="sec-cmp"><h2>Complaints</h2><span class="actions"><button class="btn sm" data-act="new-complaint" data-kind="customer" data-driver="${id}">${ICON.plus} Customer Complaint</button><button class="btn sm" data-act="new-complaint" data-kind="driver" data-driver="${id}">${ICON.plus} Driver Complaint</button></span></div>
+  <div id="pro-cmp">${cmpOfDriver(d)}</div>
   <div class="sec-title" id="sec-care"><h2>Ride incidents and customer feedback</h2></div>
   <div id="pro-care">${careOfDriver(d)}</div>
   <div class="sec-title" id="sec-activity"><h2>Staff activity history</h2></div>

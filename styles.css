@@ -512,3 +512,14 @@ a.dname:hover{text-decoration:underline}
   .undo-btn{padding:0 10px}.undo-btn span{display:none}
   .move-bar .btn{width:100%}
 }
+
+/* ---------- complaints ---------- */
+.cmp-tabs{margin:-2px 0 12px}
+.cmp-bars .bar-row{grid-template-columns:minmax(0,210px) minmax(0,1fr) 40px}
+.cmp-rep{list-style:none;margin:0;padding:0}.cmp-rep li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line2)}.cmp-rep li:last-child{border-bottom:0}
+.cmp-rep small,.cmp-drv small{display:block;color:var(--muted);font-size:12.5px}
+.cmp-drv{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fafbfc}.cmp-drv .who{flex:1;min-width:160px}.cmp-drv .avatar{width:40px;height:40px;font-size:14px;border-radius:10px}
+.cmp-hand{padding:0}.cmp-h{font-size:15px;margin:14px 0 8px}
+.form>[data-prevc]:empty,.form>[data-prevd]:empty{display:none}
+.cmp-prev{border:1px solid #f4d39a;background:var(--amber-bg);border-radius:9px;padding:8px 12px}.cmp-prev summary{cursor:pointer}
+@media (max-width:640px){.cmp-tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.cmp-tabs .chip{flex:none}.cmp-bars .bar-row{grid-template-columns:minmax(0,1fr) 90px 30px}}

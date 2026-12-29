@@ -47,27 +47,27 @@ const kvHTML = (pairs) => `<dl class="kv">${pairs.map(([k, v]) => `<div><dt>${es
 
 // ---------------------------------------------------------------- loading
 const CARE = { at: 0, loading: null, more: false, all: false, err: '' };
-function forgetCare() { S.incidents = null; S.feedback = null; Object.assign(CARE, { at: 0, loading: null, more: false, all: false, err: '' }); }
+function forgetCare() { S.incidents = null; S.feedback = null; S.complaints = null; cmpDetail.clear(); Object.assign(CARE, { at: 0, loading: null, more: false, all: false, err: '' }); }
 function loadCare(force) {
   if (CARE.loading) return CARE.loading;
   if (S.incidents && !force && Date.now() - CARE.at < 60000) return Promise.resolve();
   const tk = Session.token, seq = S.syncSeq || 0;
   const run = api('careData', { all: CARE.all }).then((d) => {
     if (!S.me || Session.token !== tk) return;
-    ['incidents', 'feedback'].forEach((k) => putList(k, unpackRows(d[k]), d.t || 0));
+    ['incidents', 'feedback', 'complaints'].forEach((k) => putList(k, unpackRows(d[k]) || [], d.t || 0));
     CARE.at = (S.syncSeq || 0) === seq ? Date.now() : 0; // something was saved meanwhile: read once more
     CARE.more = !!d.more; CARE.err = '';
   }).catch((e) => { CARE.err = errMsg(e); }).finally(() => { if (CARE.loading === run) CARE.loading = null; careDrawn(); });
   CARE.loading = run;
   return run;
 }
-const CARE_PAGES = ['incidents', 'incident', 'feedback'];
+const CARE_PAGES = ['incidents', 'incident', 'feedback', 'complaints', 'customer-complaints', 'driver-complaints', 'complaint-reports', 'complaint', 'customer'];
 // after new data: refresh what is on screen without disturbing an open form
 function careDrawn() {
   if (!S.me) return;
-  ['incidents', 'feedback'].forEach((r) => { const a = $(`.nav a[href="#/${r}"]`), n = NAV.find((x) => x.r === r), c = n && n.count(); if (!a) return; $('.cnt', a)?.remove(); if (c) a.insertAdjacentHTML('beforeend', `<span class="cnt alert">${num(c)}</span>`); });
+  ['incidents', 'feedback', 'customer-complaints', 'driver-complaints'].forEach((r) => { const a = $(`.nav a[href="#/${r}"]`), n = NAV.find((x) => x.r === r), c = n && n.count(); if (!a) return; $('.cnt', a)?.remove(); if (c) a.insertAdjacentHTML('beforeend', `<span class="cnt alert">${num(c)}</span>`); });
   if (S.page === 'dashboard') { const el = $('#dash-care'); if (el) el.innerHTML = careGroups(F('dashboard')); }
-  if (S.page === 'driver') { const el = $('#pro-care'), d = S.byId.get(S.profileId); if (el && d) el.innerHTML = careOfDriver(d); }
+  if (S.page === 'driver') { const el = $('#pro-care'), d = S.byId.get(S.profileId); if (el && d) el.innerHTML = careOfDriver(d); const cx = $('#pro-cmp'); if (cx && d) cx.innerHTML = cmpOfDriver(d); }
   if (CARE_PAGES.includes(S.page) && !modalStack.length) render();
 }
 // called after every screen: the first time in the background, later only on the pages that show these records
@@ -100,7 +100,7 @@ function careGroups(f) {
   const I = (S.incidents || []).filter((i) => inRange(i.incident_date, f.from, f.to) && (!f.cat || i.vehicle_category === f.cat) && (!f.staff || i.created_by === f.staff || i.assigned_to === f.staff));
   const B = (S.feedback || []).filter((b) => inRange(b.call_date, f.from, f.to) && (!f.cat || b.vehicle_category === f.cat) && (!f.staff || b.called_by === f.staff));
   const n = (list, fn) => (L ? list.filter(fn).length : null);
-  return dashGroup(['Ride incidents', [
+  return cmpDash(f) + dashGroup(['Ride incidents', [
     ['Total incidents', n(I, () => true), '#/incidents?tab=all' + q, 'var(--ink)'], ['Missed rides', n(I, (i) => i.incident_type === 'driver_missed'), '#/incidents?tab=driver_missed' + q, 'var(--red)'],
     ['Driver-cancelled rides', n(I, (i) => i.incident_type === 'driver_cancelled'), '#/incidents?tab=driver_cancelled' + q, 'var(--amber)'], ['Customer-cancelled rides', n(I, (i) => i.incident_type === 'customer_cancelled'), '#/incidents?tab=customer_cancelled' + q, 'var(--purple)'],
     ['Pending follow-ups', n(I, incOpen), '#/incidents?tab=pending' + q, 'var(--red)', true], ['Resolved incidents', n(I, (i) => !incOpen(i)), '#/incidents?tab=done' + q, 'var(--green)']]]) +

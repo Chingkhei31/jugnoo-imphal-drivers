@@ -228,9 +228,8 @@ async function runUpload(job) {
     if (job.file) job.file = { name: job.file.name, size: job.file.size };
     if (job.group.onSuccess) try { job.group.onSuccess(job.result, job); } catch (e) { console.error(e); }
   } catch (e) {
-    console.error('upload', e);
-    job.error = errMsg(e);
-    job.stage = 'failed';
+    if (e.code === 'dup_file') { job.dup = true; job.stage = 'done'; job.name = job.file.name; job.note = errMsg(e); }
+    else { console.error('upload', e); job.error = errMsg(e); job.stage = 'failed'; }
     if (/expired|start again/i.test(job.error)) { job.session = null; job.parts = {}; job.sent = 0; }
   } finally {
     job.running = false;
@@ -277,6 +276,10 @@ async function runFileUpload(job) {
         : `Image under 1 MB, uploaded without compression: ${photoSize(f.size)}` + (c.width ? ` · ${c.width}×${c.height}` : '');
     } else if (/^image\//i.test(f.type || '')) job.preview = await makeThumb(f);
     job.prepared = true;
+  }
+  // complaint evidence: a fingerprint of the file, so the same file is never stored twice for one complaint
+  if (job.target.kind === 'complaint_evidence' && !job.extra && f.size <= 50 * 1024 * 1024 && window.crypto && crypto.subtle) {
+    try { job.extra = { content_hash: Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await f.arrayBuffer())), (b) => b.toString(16).padStart(2, '0')).join('') }; } catch (_) { /* only for duplicates */ }
   }
   const meta = Object.assign({}, job.target, { doc_type: job.docType, file_name: f.name, mime_type: f.type || '', note: job.note_text || null }, job.extra || {});
   if (job.preview) meta.thumb = job.preview;
@@ -420,7 +423,7 @@ function jobHTML(j) {
   else if (j.stage === 'compressing') line = j.backfill ? 'Making the optimised copy and thumbnail on this device…' : 'Compressing on this device so the photo is under 1 MB…';
   else if (j.stage === 'uploading') line = `${fileSize(j.sent)} of ${fileSize(j.total)} confirmed by Google Drive`;
   else if (j.stage === 'processing') line = 'All bytes received · Google Drive is saving the record…';
-  else if (j.stage === 'done') line = 'Saved in Google Drive';
+  else if (j.stage === 'done') line = j.dup ? '' : 'Saved in Google Drive';
   else line = '';
   return `<div class="upl-item ${j.stage}">
     <div class="upl-top"><span class="upl-name" title="${esc(name)}">${esc(name)}</span><span class="upl-pct">${j.stage === 'done' ? '✓' : j.stage === 'failed' ? '!' : pct + '%'}</span></div>
