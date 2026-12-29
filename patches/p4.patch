@@ -1,0 +1,84 @@
+--- a/index.html
++++ b/index.html
+@@ -21,3 +21,3 @@
+ <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" data-late>
+-<link rel="stylesheet" href="styles.css?v=2026-12-29.3">
++<link rel="stylesheet" href="styles.css?v=2026-12-29.4">
+ </head>
+@@ -28,14 +28,14 @@
+ 
+-<script src="config.js?v=2026-12-29.3"></script>
+-<script src="js/api.js?v=2026-12-29.3"></script>
+-<script src="js/core.js?v=2026-12-29.3"></script>
+-<script src="js/uploads.js?v=2026-12-29.3"></script>
+-<script src="js/forms.js?v=2026-12-29.3"></script>
+-<script src="js/docs.js?v=2026-12-29.3"></script>
+-<script src="js/pages.js?v=2026-12-29.3"></script>
+-<script src="js/pages2.js?v=2026-12-29.3"></script>
+-<script src="js/incidents.js?v=2026-12-29.3"></script>
+-<script src="js/complaints.js?v=2026-12-29.3"></script>
+-<script src="js/undo.js?v=2026-12-29.3"></script>
+-<script src="js/main.js?v=2026-12-29.3"></script>
++<script src="config.js?v=2026-12-29.4"></script>
++<script src="js/api.js?v=2026-12-29.4"></script>
++<script src="js/core.js?v=2026-12-29.4"></script>
++<script src="js/uploads.js?v=2026-12-29.4"></script>
++<script src="js/forms.js?v=2026-12-29.4"></script>
++<script src="js/docs.js?v=2026-12-29.4"></script>
++<script src="js/pages.js?v=2026-12-29.4"></script>
++<script src="js/pages2.js?v=2026-12-29.4"></script>
++<script src="js/incidents.js?v=2026-12-29.4"></script>
++<script src="js/complaints.js?v=2026-12-29.4"></script>
++<script src="js/undo.js?v=2026-12-29.4"></script>
++<script src="js/main.js?v=2026-12-29.4"></script>
+ </body>
+--- a/js/core.js
++++ b/js/core.js
+@@ -191,2 +191,3 @@
+ const ICON = {
++  back: '<svg viewBox="0 0 24 24"><path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/></svg>',
+   undo: '<svg viewBox="0 0 24 24"><path d="M9 7L4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 0 12h-2" transform="translate(0 -4)"/></svg>',
+--- a/js/main.js
++++ b/js/main.js
+@@ -55,2 +55,3 @@
+       <header class="top"><button class="btn menu-btn" data-act="menu" aria-label="Menu">${ICON.menu}</button>
++        ${navAt > 0 || S.page !== 'dashboard' ? `<button type="button" class="btn back-btn" data-act="go-back" title="Go back to the page before" aria-label="Back">${ICON.back}<span>Back</span></button>` : ''}
+         <div class="search" role="search">${ICON.search}<input id="gsearch" type="search" placeholder="Search any driver: name, Driver ID, mobile or vehicle number" autocomplete="off" aria-label="Search drivers"><div class="search-drop hidden" id="gdrop"></div></div>
+@@ -106,3 +107,20 @@
+ }
+-window.addEventListener('hashchange', () => { $('#side')?.classList.remove('open'); render(); });
++// Back button: every page opened in this website gets a number in the browser history, so Back
++// goes to the page before and never leaves the website. Opened from a link: Back goes one level up.
++let navAt = (history.state && history.state.navAt) || 0;
++if (!history.state || history.state.navAt == null) history.replaceState({ navAt }, '');
++function countNav() {
++  if (history.state && history.state.navAt != null) navAt = history.state.navAt;
++  else history.replaceState({ navAt: ++navAt }, '');
++}
++function parentPage() {
++  const r = S.route, c = r.name === 'complaint' ? cmpById(r.id) : null;
++  if (r.name === 'driver') return '#/drivers';
++  if (r.name === 'incident') return '#/incidents';
++  if (r.name === 'complaint') return c ? `#/${c.kind}-complaints` : '#/complaints';
++  if (r.name === 'customer') return '#/customer-complaints';
++  return '#/dashboard';
++}
++ACT['go-back'] = () => { if (navAt > 0) history.back(); else { navAt = -1; location.replace(parentPage()); } };
++window.addEventListener('hashchange', () => { countNav(); $('#side')?.classList.remove('open'); render(); });
+ 
+@@ -260,3 +278,3 @@
+ // in version.json and in every ?v= in index.html, all to the same value.
+-const APP_VERSION = '2026-12-29.3';
++const APP_VERSION = '2026-12-29.4';
+ const UPDATE_KEY = 'jdms_update_try';
+--- a/styles.css
++++ b/styles.css
+@@ -542 +542,3 @@
+ }
++.back-btn{flex:none}
++@media (max-width:640px){.back-btn{padding:0 10px}.back-btn span{display:none}.top{gap:8px}}
+--- a/version.json
++++ b/version.json
+@@ -1 +1 @@
+-{"version":"2026-12-29.3"}
++{"version":"2026-12-29.4"}
