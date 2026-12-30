@@ -178,7 +178,7 @@ function pageComplaintReports() {
   S.redraw = () => render();
   const C = cmpIn(f), rep = cmpRepeated(C), g = { from: f.from, to: f.to, cat: f.cat || '', staff: f.staff || '' };
   return `${head}${careMore()}${dateChips(f)}
-  <div class="filters">${optSel('cat', f.cat, catOptions(), 'All vehicle categories')}${staffSelect('staff', f.staff)}${dateRange(f, 'Custom dates')}${clearBtn(g)}</div>
+  ${foldFilters(g, `${optSel('cat', f.cat, catOptions(), 'All vehicle categories')}${staffSelect('staff', f.staff)}${dateRange(f, 'Custom dates')}${clearBtn(g)}`)}
   ${cmpTiles(f)}
   <div class="grid g2"><div class="card"><div class="card-h"><h2>Customer complaints by category</h2></div><div class="card-b">${cmpBars(C, 'customer', f)}</div></div>
     <div class="card"><div class="card-h"><h2>Driver complaints by category</h2></div><div class="card-b">${cmpBars(C, 'driver', f)}</div></div></div>

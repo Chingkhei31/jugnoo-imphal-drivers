@@ -70,7 +70,7 @@ const CARE_PAGES = ['incidents', 'incident', 'feedback', 'complaints', 'customer
 function careDrawn() {
   if (!S.me) return;
   ['incidents', 'feedback', 'customer-complaints', 'driver-complaints', 'reckless-cases'].forEach((r) => { const a = $(`.nav a[href="#/${r}"]`), n = NAV.find((x) => x.r === r), c = n && n.count(); if (!a) return; $('.cnt', a)?.remove(); if (c) a.insertAdjacentHTML('beforeend', `<span class="cnt alert">${num(c)}</span>`); });
-  if (S.page === 'dashboard') { const el = $('#dash-care'); if (el) el.innerHTML = careGroups(F('dashboard')); }
+  if (S.page === 'dashboard') { const el = $('#dash-care'); if (el) el.innerHTML = careGroups(F('dashboard')); const t = $('#dash-todo'); if (t) t.innerHTML = dashTodo(); dashAllBtn(); }
   if (S.page === 'driver') { const el = $('#pro-care'), d = S.byId.get(S.profileId); if (el && d) el.innerHTML = careOfDriver(d); const cx = $('#pro-cmp'); if (cx && d) cx.innerHTML = cmpOfDriver(d); const rx = $('#pro-rc'); if (rx && d) rx.innerHTML = rcOfDriver(d); }
   if (CARE_PAGES.includes(S.page) && !modalStack.length) render();
 }

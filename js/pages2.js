@@ -22,7 +22,7 @@ function pageUnbans() {
   </div></div>
   <div class="sec-title"><h2>Unban register</h2></div>
   <div class="tabs">${[['pending', 'Waiting for approval'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['all', 'All']].map(([k, l]) => `<button class="${f.tab === k ? 'on' : ''}" data-act="set-f" data-k="tab" data-v="${k}">${l}<span class="n ${k === 'pending' && n('pending') ? 'alert' : ''}">${k === 'all' ? S.unbans.length : n(k)}</span></button>`).join('')}</div>
-  <div class="filters"><input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search driver" aria-label="Search unbans">${optSel('cat', f.cat, catOptions(), 'All categories')}${staffSelect('staff', f.staff)}${dateRange(f, 'Unban date')}</div>
+  ${foldFilters(Object.assign({}, f, { tab: '', driver: '' }), `${optSel('cat', f.cat, catOptions(), 'All categories')}${staffSelect('staff', f.staff)}${dateRange(f, 'Unban date')}`, `<input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search driver" aria-label="Search unbans">`)}
   <div id="unban-table">${unbansTable()}</div>`;
 }
 function filterUnbans(f) {
@@ -37,7 +37,7 @@ function unbansTable() {
     { label: 'Unbanned by', get: (u) => esc(u.requested_by_name), sort: (u) => u.requested_by_name },
     { label: 'Reason / remarks', cls: 'wrap', get: (u) => esc(u.reason), nosort: true },
     { label: 'Approval', get: (u) => pill(u.approval_status === 'approved' ? 'Approved' : u.approval_status === 'pending' ? 'Waiting' : 'Rejected', u.approval_status === 'approved' ? 'green' : u.approval_status === 'pending' ? 'amber' : 'red') + (u.approved_by_name ? `<small class="muted" style="display:block">${esc(u.approved_by_name)} · ${esc(fmtDate(dateOfTs(u.approved_at)))}</small>` : ''), sort: (u) => u.approval_status }
-  ], filterUnbans(F('unbans')), { rowAttrs: (u) => `class="click" data-act="${u.approval_status === 'pending' && isManager() ? 'unban-decide' : 'ban'}" data-id="${u.approval_status === 'pending' && isManager() ? u.id : u.ban_id}"`, empty: 'No unbans here.' });
+  ], filterUnbans(F('unbans')), { rowAttrs: (u) => `class="click" data-act="${u.approval_status === 'pending' && isManager() ? 'unban-decide' : 'ban'}" data-id="${u.approval_status === 'pending' && isManager() ? u.id : u.ban_id}"`, empty: 'No unbans here.', cards: true });
 }
 function afterUnbans() {
   const box = $('#unban-picker');
@@ -67,8 +67,7 @@ function pageActivity() {
   S.redraw = () => drawActivity();
   return `<div class="ph"><div><h1>Staff activity & accountability</h1><p>Every important change is recorded automatically and cannot be edited or deleted.</p></div>
     <div class="actions">${exportButtons('export-activity')}</div></div>
-  <div class="filters"><input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search driver name, Driver ID or details" aria-label="Search activity">
-    ${staffSelect('staff', f.staff)}${optSel('grp', f.grp, ACTION_GROUPS, 'All actions')}${dateRange(f)}</div>
+  ${foldFilters(f, `${staffSelect('staff', f.staff)}${optSel('grp', f.grp, ACTION_GROUPS, 'All actions')}${dateRange(f)}`, `<input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search driver name, Driver ID or details" aria-label="Search activity">`)}
   <div id="act-body"><div class="loading" style="min-height:20vh"><div><div class="spin"></div>Loading activity…</div></div></div>`;
 }
 async function afterActivity() {
@@ -127,7 +126,7 @@ function drawActivity() {
     { label: 'Driver ID', get: actDriverUidCell, sort: actDriverUid },
     { label: 'Record', get: (a) => a.driver_id && S.byId.has(a.driver_id) ? `<a href="#/driver/${a.driver_id}">${esc(a.entity_label || '')}</a>` : esc(a.entity_label || ''), sort: (a) => a.entity_label },
     { label: 'Details', cls: 'wrap', get: (a) => `<span class="small">${esc(a.summary || '')}</span>${a.changes && a.action.endsWith('updated') ? `<details class="raw"><summary>What changed</summary><table>${Object.entries(a.changes).map(([k, v]) => `<tr><td class="muted">${esc(k.replace(/_/g, ' '))}</td><td>${esc(JSON.stringify(Array.isArray(v) ? v[0] : ''))} → ${esc(JSON.stringify(Array.isArray(v) ? v[1] : v))}</td></tr>`).join('')}</table></details>` : ''}`, nosort: true }
-  ], rows, { pageSize: 100, empty: 'No activity in these dates.' })}`;
+  ], rows, { pageSize: 100, empty: 'No activity in these dates.', cards: true })}`;
 }
 ACT['export-activity'] = (el) => exportRows('Activity log', [['When', (a) => fmtDateTime(a.at)], ['Staff', (a) => a.actor_name], ['Action', (a) => ACTION_LABEL[a.action] || a.action],
   ['Driver ID', actDriverUid], ['Record', (a) => a.entity_label], ['Details', (a) => a.summary], ['Changes', (a) => a.changes ? JSON.stringify(a.changes) : '']], filterActivity(F('activity')), el.dataset.fmt);
@@ -285,8 +284,8 @@ function pageStaff() {
     { label: 'Login', get: (s) => s.user_id ? pill('Login created', 'green') : s.email ? pill('Not signed up yet', 'amber') : pill('No email', 'outline'), sort: (s) => !!s.user_id },
     { label: 'Account', get: (s) => s.is_active ? pill('Active', 'green') : pill('Switched off', 'red'), sort: (s) => s.is_active },
     { label: 'Phone', get: (s) => esc(s.phone || ''), nosort: true },
-    { label: '', get: (s) => isAdmin() ? `<span class="actions"><button class="btn sm" data-act="edit-staff" data-id="${s.id}">Edit</button>${s.user_id && s.id !== S.me.staff_id ? `<button class="btn sm" data-act="reset-login" data-id="${s.id}">Reset login</button>` : ''}</span>` : '', nosort: true }
-  ], S.staff, { pageSize: 100 })}
+    { label: '', cls: 'act', get: (s) => isAdmin() ? `<span class="actions"><button class="btn sm" data-act="edit-staff" data-id="${s.id}">Edit</button>${s.user_id && s.id !== S.me.staff_id ? `<button class="btn sm" data-act="reset-login" data-id="${s.id}">Reset login</button>` : ''}</span>` : '', nosort: true }
+  ], S.staff, { pageSize: 100, cards: true })}
   <div class="grid g2" style="margin-top:16px">
     <div class="card"><div class="card-h"><h2>Ban rules</h2></div><div class="card-b">
       <label class="switch" style="margin-bottom:14px"><input type="checkbox" data-setting="require_independent_ban_verifier" ${st.require_independent_ban_verifier ? 'checked' : ''} ${isAdmin() ? '' : 'disabled'}>
@@ -311,8 +310,8 @@ function pageStaff() {
     { label: 'Model', get: (x) => esc(x.model), sort: (x) => norm(x.model) },
     { label: 'In the list', get: (x) => x.is_active ? pill('Shown', 'green') : pill('Switched off', 'outline'), sort: (x) => !x.is_active },
     { label: 'Drivers', get: (x) => num(S.drivers.filter((d) => hasCat(d, x.category) && norm(d.vehicle_make) === norm(x.make) && norm(d.vehicle_model) === norm(x.model)).length), nosort: true },
-    { label: '', nosort: true, get: (x) => isAdmin() ? `<span class="actions"><button class="btn sm" data-act="edit-vmodel" data-id="${x.id}">Edit</button><button class="btn sm" data-act="toggle-vmodel" data-id="${x.id}">${x.is_active ? 'Switch off' : 'Switch on'}</button></span>` : '' }
-  ], S.vehicle_models || [], { pageSize: 50, empty: 'No vehicle models in the list yet.' })}`;
+    { label: '', cls: 'act', nosort: true, get: (x) => isAdmin() ? `<span class="actions"><button class="btn sm" data-act="edit-vmodel" data-id="${x.id}">Edit</button><button class="btn sm" data-act="toggle-vmodel" data-id="${x.id}">${x.is_active ? 'Switch off' : 'Switch on'}</button></span>` : '' }
+  ], S.vehicle_models || [], { pageSize: 50, empty: 'No vehicle models in the list yet.', cards: true })}`;
 }
 function vehicleModelForm(x = {}) {
   const isNew = !x.id;

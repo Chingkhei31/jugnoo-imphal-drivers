@@ -31,7 +31,36 @@ function driverDate(d) { return d.registration_date || dateOfTs(d.created_at); }
 function staffTouchesDriver(d, s) { return [d.verified_by, d.whatsapp_added_by, d.whatsapp_checked_by, d.created_by].includes(s); }
 
 const dashTile = ([l, n, href, col, alert]) => `<a class="stat ${alert && n ? 'alert' : ''}" href="${href}"><div class="lbl"><span class="dot" style="background:${col}"></span>${esc(l)}</div><div class="num">${n == null ? '…' : num(n)}</div></a>`;
-const dashGroup = ([title, tiles]) => `<div class="stat-group"><h2 class="grp">${esc(title)}</h2><div class="stats">${tiles.map(dashTile).join('')}</div></div>`;
+// on the dashboard, boxes with 0 and boxes that repeat another number stay out of the way until "Show all" is pressed
+const dashHide = (t) => S.page === 'dashboard' && !S.ui.dashAll && (t[1] === 0 || t[5] === 'more');
+function dashGroup([title, tiles]) {
+  const show = tiles.filter((t) => !dashHide(t)), off = tiles.length - show.length;
+  return `<div class="stat-group" data-off="${off}"><h2 class="grp">${esc(title)}</h2>${show.length ? `<div class="stats">${show.map(dashTile).join('')}</div>` : '<p class="small muted" style="margin:0 0 14px">Nothing in these dates.</p>'}</div>`;
+}
+function dashAllBtn() {
+  const n = $$('.stat-group').reduce((a, x) => a + Number(x.dataset.off || 0), 0), b = $('#dash-all');
+  if (b) b.innerHTML = n || S.ui.dashAll ? `<button type="button" class="btn" data-act="dash-all">${S.ui.dashAll ? 'Show fewer boxes' : `Show all boxes (${n} hidden: zero or repeated)`}</button>` : '';
+}
+ACT['dash-all'] = () => { S.ui.dashAll = !S.ui.dashAll; render(); };
+ACT['more-quick'] = (el) => { S.ui.quickOpen = !S.ui.quickOpen; $('.quick').classList.toggle('open', S.ui.quickOpen); el.textContent = S.ui.quickOpen ? 'Fewer actions' : 'More actions'; };
+ACT.tel = (el) => { location.href = el.href; };
+// what somebody has to do now, first thing on the dashboard
+function dashTodo() {
+  const due = unbanDue(), pb = S.bans.filter((b) => b.effective_status === 'pending_verification'), pu = S.unbans.filter((u) => u.approval_status === 'pending'), L = !!S.incidents;
+  const fb = (S.feedback || []).filter(fbOpen), one = (n, a, b) => (n === 1 ? a : b), go = (h) => `href="${h}"`, ban = (l, h) => (l.length === 1 ? `href="${h}" data-act="ban" data-id="${l[0].id}"` : go(h)), who = (l) => l.slice(0, 2).map((x) => x.driver_name).join(', ') + (l.length > 2 ? ` and ${l.length - 2} more` : '');
+  const joined = S.joining.filter((j) => regStage(j) === 'joined').length, follow = S.joining.filter(visitFollowUp).length, cc = cmpOpenN('customer'), dc = cmpOpenN('driver'), inc = (S.incidents || []).filter(incOpen).length, rc = rcOpenN(), notes = (S.case_notes || []).filter((x) => !x.reviewed_at).length;
+  const rows = [
+    [due.length, one(due.length, 'ban has', 'bans have') + ' reached the last day: unban', who(due), ban(due, '#/bans?tab=due'), 'red'],
+    [pb.length, one(pb.length, 'ban waits', 'bans wait') + ' for verification', who(pb), ban(pb, '#/bans?tab=pending_verification'), 'red'],
+    [pu.length, one(pu.length, 'unban waits', 'unbans wait') + ' for approval', who(pu), go('#/unbans?tab=pending'), 'red'],
+    [cc, `customer ${one(cc, 'complaint', 'complaints')} open`, '', go('#/customer-complaints?tab=all'), 'red'], [dc, `driver ${one(dc, 'complaint', 'complaints')} open`, '', go('#/driver-complaints?tab=all'), 'red'],
+    [inc, `ride ${one(inc, 'incident', 'incidents')} open`, '', go('#/incidents?tab=pending'), 'red'], [rc, `driver ${one(rc, 'case', 'cases')} to review`, '', go('#/reckless-cases?tab=open'), 'red'],
+    [fb.length, `feedback ${one(fb.length, 'call', 'calls')} to finish`, '', go('#/feedback?tab=' + (fb.some((x) => x.status === 'pending') ? 'pending' : 'follow_up')), 'amber'],
+    [joined, one(joined, 'person has', 'people have') + ' joined: move to Driver database', '', go('#/joining?stage=joined'), 'amber'],
+    [follow, one(follow, 'office visitor needs', 'office visitors need') + ' a follow-up', 'Not joined, and not called yet or High priority', go('#/joining?follow=1'), 'amber'],
+    [notes, `old ${one(notes, 'remark', 'remarks')} to review`, 'Reckless & irregular drivers', go('#/reckless-drivers?flag=notes'), 'amber']].filter((r) => r[0]);
+  return `<h2>Needs attention</h2>${rows.length ? `<div class="todo">${rows.map(([n, t, sub, attr, col]) => `<a class="todo-i ${col}" ${attr}><b>${num(n)}</b><span>${esc(t)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></a>`).join('')}</div>` : L ? '<p class="muted" style="margin:6px 0 0">Nothing is waiting. All done.</p>' : ''}${L ? '' : '<p class="small muted" style="margin:8px 0 0">Checking rides and complaints…</p>'}`;
+}
 function pageDashboard() {
   const f = F('dashboard');
   const drv = S.drivers.filter((d) => (!f.cat || hasCat(d, f.cat)) && (!f.staff || staffTouchesDriver(d, f.staff)) && inRange(driverDate(d), f.from, f.to));
@@ -52,8 +81,8 @@ function pageDashboard() {
       ['Total visitors', jn.length, '#/joining?stage=everyone' + jq, 'var(--blue)'],
       ['Not joined yet', c(jn, (j) => !visitJoined(j)), '#/joining?joined=no' + jq, 'var(--amber)'],
       ['Joined', c(jn, visitJoined), '#/joining?stage=everyone&joined=yes' + jq, 'var(--green)'],
-      ['Follow-up required', c(jn, visitFollowUp), '#/joining?follow=1' + jq, 'var(--red)'],
-      ['New visitors', stage('new'), '#/joining?stage=new' + jq, 'var(--blue)'],
+      ['Follow-up required', c(jn, visitFollowUp), '#/joining?follow=1' + jq, 'var(--red)', false, 'more'],
+      ['New visitors', stage('new'), '#/joining?stage=new' + jq, 'var(--blue)', false, 'more'],
       ['Registration in progress', stage('progress'), '#/joining?stage=progress' + jq, 'var(--purple)'],
       ['Documents pending', stage('documents'), '#/joining?stage=documents' + jq, 'var(--amber)'],
       ['Joined, ready to move', stage('joined'), '#/joining?stage=joined' + jq, 'var(--green)', true],
@@ -72,9 +101,6 @@ function pageDashboard() {
   });
   const maxTotal = Math.max(1, ...catRows.map((r) => r.total));
   const maxV = Math.max(1, ...catRows.map((r) => r.visitors));
-  const pendBans = S.bans.filter((b) => b.effective_status === 'pending_verification');
-  const pendUnbans = S.unbans.filter((u) => u.approval_status === 'pending');
-  const followUps = S.joining.filter(visitFollowUp);
   const filtered = f.cat || f.staff || f.from || f.to;
   const quick = [
     ['new-driver', ICON.plus, 'Add driver', 'primary'], ['new-joining', ICON.join, 'New Registration', ''], ['new-incident', ICON.alert, 'Add New Incident', ''], ['new-feedback', ICON.phone, 'Add Feedback Call', ''],
@@ -84,11 +110,12 @@ function pageDashboard() {
 
   return `<div class="ph"><div><h1>Dashboard</h1><p>${esc(CFG.orgName || 'Jugnoo Imphal')} driver operations · updated ${esc(fmtDateTime(S.loadedAt))}</p></div>
     <div class="actions"><button class="btn" data-act="refresh">Refresh</button></div></div>
-  <div class="quick">${quick.map(([act, ic, label, cls, href, kind]) => `<button type="button" class="qbtn ${cls}" data-act="${act}"${href ? ` data-href="${href}"` : ''}${kind ? ` data-kind="${kind}"` : ''}>${ic}<span>${esc(label)}</span></button>`).join('')}</div>
+  <section class="card todo-card" id="dash-todo">${dashTodo()}</section>
+  <div class="quick ${S.ui.quickOpen ? 'open' : ''}">${quick.map(([act, ic, label, cls, href, kind]) => `<button type="button" class="qbtn ${cls}" data-act="${act}"${href ? ` data-href="${href}"` : ''}${kind ? ` data-kind="${kind}"` : ''}>${ic}<span>${esc(label)}</span></button>`).join('')}</div><button type="button" class="btn quick-more" data-act="more-quick">${S.ui.quickOpen ? 'Fewer actions' : 'More actions'}</button>
   ${dateChips(f)}
-  <div class="filters">${optSel('cat', f.cat, catOptions(), 'All categories')}${staffSelect('staff', f.staff)}${dateRange(f, 'Custom dates')}${clearBtn(f)}</div>
+  ${foldFilters(f, `${optSel('cat', f.cat, catOptions(), 'All categories')}${staffSelect('staff', f.staff)}${dateRange(f, 'Custom dates')}${clearBtn(f)}`)}
   ${filtered ? '<p class="small muted" style="margin:-4px 0 12px">Date filter uses registration date (or date added) for drivers, visit date for registrations, complaint date, incident date, call date, and ban / unban dates. "Currently banned" always shows today.</p>' : ''}
-  ${groups.map(dashGroup).join('')}<div id="dash-care">${careGroups(f)}</div>
+  ${groups.map(dashGroup).join('')}<div id="dash-care">${careGroups(f)}</div><div id="dash-all"></div>
   <div class="grid g2">
     <div class="card"><div class="card-h"><h2>Drivers by category</h2><a class="small" href="#/drivers">Open database →</a></div><div class="card-b">
       <div class="bars">${catRows.map((r) => `<div class="bar-row"><a href="#/drivers/${CAT_SLUG[r.k]}">${esc(CAT[r.k])}</a>
@@ -106,22 +133,12 @@ function pageDashboard() {
     <div class="tbl-wrap" style="border:0;box-shadow:none;border-radius:0 0 10px 10px"><table class="t"><thead><tr><th class="nosort">Category</th><th class="nosort">Registered</th><th class="nosort">Active</th><th class="nosort">In WhatsApp</th><th class="nosort">Verified</th><th class="nosort">Banned now</th><th class="nosort">Visitors not joined</th></tr></thead>
     <tbody>${catRows.map((r) => `<tr class="click" data-act="go" data-href="#/drivers/${CAT_SLUG[r.k]}"><td>${catPill(r.k)}</td><td class="mono"><b>${num(r.total)}</b></td><td class="mono">${num(r.active)}</td><td class="mono">${num(r.wa)}</td><td class="mono">${num(r.ver)}</td><td class="mono">${r.banned ? `<span style="color:var(--red);font-weight:700">${r.banned}</span>` : 0}</td><td class="mono">${num(r.notJoined)}</td></tr>`).join('')}
     <tr><td><b>Total</b>${drv.some((x) => (x.extra_categories || []).length) ? '<small class="muted" style="display:block">each driver once</small>' : ''}</td>${[drv.length, c(drv, (x) => x.status === 'active'), c(drv, (x) => x.whatsapp_status === 'added'), c(drv, (x) => x.verification_status === 'verified'), c(drv, (x) => x.ban_state === 'active'), c(jn, (j) => !visitJoined(j))].map((n) => `<td class="mono"><b>${num(n)}</b></td>`).join('')}</tr></tbody></table></div></div>
-  <div class="grid g2" style="margin-top:14px">
-    <div class="card"><div class="card-h"><h2>Needs attention</h2></div><div class="card-b">
-      ${!pendBans.length && !pendUnbans.length && !followUps.length && !unbanDue().length ? '<div class="muted">Nothing waiting.</div>' : ''}
-      ${unbanDue().slice(0, 8).map((b) => `<div class="ban-card pending" style="cursor:pointer" data-act="ban" data-id="${b.id}"><div class="row1"><b>${esc(b.driver_name)}</b>${pill('Unban due', 'amber')}</div><div class="small muted">Ban #${b.ban_no} · ${esc(b.reason_category)} · ${esc(b.duration_label)} · ${esc(lastDayText(b))}</div></div>`).join('')}
-      ${unbanDue().length > 8 ? `<a href="#/bans?tab=due">See all ${unbanDue().length} bans due for unban →</a>` : ''}
-      ${pendBans.slice(0, 8).map((b) => `<div class="ban-card pending click" style="cursor:pointer" data-act="ban" data-id="${b.id}"><div class="row1"><b>${esc(b.driver_name)}</b>${banPill('pending_verification')}</div><div class="small muted">Ban #${b.ban_no} · ${esc(b.reason_category)} · by ${esc(b.banned_by_name)} · ${esc(fmtDate(b.ban_date))}</div></div>`).join('')}
-      ${pendBans.length > 8 ? `<a href="#/bans?tab=pending_verification">See all ${pendBans.length} pending bans →</a>` : ''}
-      ${pendUnbans.map((u) => `<div class="ban-card pending" style="cursor:pointer" data-act="unban-decide" data-id="${u.id}"><div class="row1"><b>${esc(u.driver_name)}</b>${pill('Unban waiting for approval', 'amber')}</div><div class="small muted">Requested by ${esc(u.requested_by_name)} · ${esc(u.reason)}</div></div>`).join('')}
-      ${followUps.length ? `<div class="note" style="margin-top:8px"><b>${num(followUps.length)}</b> office visitor${followUps.length > 1 ? 's need' : ' needs'} a follow-up (not joined, and not called yet or High priority). <a href="#/joining?follow=1">Show them →</a></div>` : ''}
-    </div></div>
-    <div class="card"><div class="card-h"><h2>Recent activity</h2><a class="small" href="#/activity">All activity →</a></div><div class="card-b" id="dash-activity"><div class="muted small">Loading…</div></div></div>
-  </div>`;
+  <div class="card" style="margin-top:14px"><div class="card-h"><h2>Recent activity</h2><a class="small" href="#/activity">All activity →</a></div><div class="card-b" id="dash-activity"><div class="muted small">Loading…</div></div></div>`;
 }
 // the last lines are shown at once and read again only when they are older than 30 seconds or something was saved
 let dashLoading = null;
 async function afterDashboard() {
+  dashAllBtn();
   const show = () => { const b = $('#dash-activity'); if (b && S.dashLog) b.innerHTML = activityList(S.dashLog.rows); };
   show();
   if (S.refreshing || dashLoading || (S.dashLog && Date.now() - S.dashLog.at < 30000)) return;
@@ -180,7 +197,7 @@ function pageDrivers(cat) {
   const dups = pool.filter((d) => dupCount(d)).length;
   S.redraw = () => { const el = $('#drv-table'); if (el) el.innerHTML = driversTable(cat); };
   const search = `<input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search name, Driver ID, phone or vehicle number" aria-label="Search drivers">`;
-  return `<div class="ph"><div><h1>${cat ? esc(CAT[cat]) + ' drivers' : 'Driver master database'}</h1>
+  return `<div class="ph"><div><h1>${cat ? esc(CAT[cat]) + ' drivers' : 'Driver database'}</h1>
       <p>${num(pool.length)} registered · ${num(pool.filter((d) => d.status === 'active').length)} active · ${num(pool.filter((d) => d.ban_state === 'active').length)} banned now${dups ? ` · <a href="#" data-act="set-f" data-k="dup" data-v="1">${num(dups)} share a phone number</a>` : ''}</p></div>
     <div class="actions">${exportButtons('export-drivers')}${cat ? `<button class="btn" data-act="add-existing-cat" data-cat="${cat}" title="Add a driver who is already registered to ${esc(CAT[cat])}">${ICON.users} Add existing driver</button>` : ''}<button class="btn primary" data-act="new-driver">${ICON.plus} ${cat ? 'Add new driver' : 'Add driver'}</button></div></div>
   ${cat && cat.endsWith('_parcel') ? `<p class="small muted" style="margin:-6px 0 12px">Already a Jugnoo driver in another category? Use <b>Add existing driver</b> – it keeps one record with the same Driver ID, photos, documents and history.</p>` : ''}
@@ -204,13 +221,13 @@ function driversTable(cat) {
   const cols = [
     { label: 'Photos', cls: 'ph-cell', get: (d) => `<span class="ph2">${photoBox(d, 'driver')}${photoBox(d, 'vehicle')}</span>`, sort: (d) => (d.photo_file_id ? 0 : 1) },
     { label: 'Driver ID', cls: 'did', hcls: 'did', get: (d) => `<span class="mono">${esc(d.driver_uid || '—')}</span>`, sort: (d) => d.driver_uid },
-    { label: 'Driver name', cls: 'name', get: (d) => `<a class="dname" href="#/driver/${d.id}">${esc(d.full_name)}</a>${d.driver_uid ? `<small class="uid-sm mono">ID ${esc(d.driver_uid)}</small>` : ''}${driverBanBadge(d) ? `<span class="nb">${driverBanBadge(d)}</span>` : ''}${dupCount(d) ? `<span class="nb">${pill(`Phone shared with ${dupCount(d)} other${dupCount(d) > 1 ? 's' : ''}`, 'amber')}</span>` : ''}`, sort: (d) => norm(d.full_name) },
-    { label: 'Mobile', cls: 'mob', get: (d) => d.mobile ? `<span class="mob-in"><span class="mono">${esc(d.mobile)}</span>${waButton(d.mobile_digits, 'icon-btn wa')}</span>` : '<span class="muted">—</span>', sort: (d) => d.mobile_digits },
-    { label: 'Category', get: (d) => catPills(d), sort: (d) => d.category },
-    { label: 'Vehicle', get: (d) => (d.vehicle_reg_no ? `<span class="mono">${esc(d.vehicle_reg_no)}</span>` : '<span class="muted">—</span>') + (makeModel(d) ? `<small class="muted" style="display:block">${esc([makeModel(d), d.vehicle_colour, d.vehicle_year].filter(Boolean).join(' · '))}</small>` : ''), sort: (d) => d.vehicle_reg_no },
-    { label: 'Status', get: (d) => statusPill(d.status), sort: (d) => d.status },
-    { label: 'WhatsApp', get: (d) => waPill(d.whatsapp_status), sort: (d) => d.whatsapp_status },
-    { label: 'Verification', get: (d) => `${verPill(d.verification_status)}${d.verified_by_name ? `<small class="muted" style="display:block">${esc(d.verified_by_name)}${d.verification_date ? ' · ' + esc(fmtDate(d.verification_date)) : ''}</small>` : ''}`, sort: (d) => d.verification_status },
+    { label: 'Driver name', cls: 'name', get: (d) => `<a class="dname" href="#/driver/${d.id}">${esc(d.full_name)}</a>${d.driver_uid ? `<small class="uid-sm mono">ID ${esc(d.driver_uid)}</small>` : ''}${d.vehicle_reg_no ? `<small class="veh-sm mono">${esc(d.vehicle_reg_no)}</small>` : ''}${driverBanBadge(d) ? `<span class="nb">${driverBanBadge(d)}</span>` : ''}${dupCount(d) ? `<span class="nb">${pill(`Phone shared with ${dupCount(d)} other${dupCount(d) > 1 ? 's' : ''}`, 'amber')}</span>` : ''}`, sort: (d) => norm(d.full_name) },
+    { label: 'Mobile', cls: 'mob', get: (d) => d.mobile ? `<span class="mob-in"><span class="mono">${esc(d.mobile)}</span>${telLink(d.mobile_digits, 'icon-btn tel')}${waButton(d.mobile_digits, 'icon-btn wa')}</span>` : '<span class="muted">No mobile number</span>', sort: (d) => d.mobile_digits },
+    { label: 'Category', cls: 'c-cat', hcls: 'c-cat', get: (d) => catPills(d), sort: (d) => d.category },
+    { label: 'Vehicle', cls: 'c-more', hcls: 'c-more', get: (d) => (d.vehicle_reg_no ? `<span class="mono">${esc(d.vehicle_reg_no)}</span>` : '<span class="muted">—</span>') + (makeModel(d) ? `<small class="muted" style="display:block">${esc([makeModel(d), d.vehicle_colour, d.vehicle_year].filter(Boolean).join(' · '))}</small>` : ''), sort: (d) => d.vehicle_reg_no },
+    { label: 'Status', cls: 'c-st', get: (d) => `<span class="st-one">${statusPill(d.status)}</span><span class="st-all">${listTags(d)}</span>`, sort: (d) => d.status },
+    { label: 'WhatsApp', cls: 'c-more', hcls: 'c-more', get: (d) => waPill(d.whatsapp_status), sort: (d) => d.whatsapp_status },
+    { label: 'Verification', cls: 'c-more', hcls: 'c-more', get: (d) => `${verPill(d.verification_status)}${d.verified_by_name ? `<small class="muted" style="display:block">${esc(d.verified_by_name)}${d.verification_date ? ' · ' + esc(fmtDate(d.verification_date)) : ''}</small>` : ''}`, sort: (d) => d.verification_status },
     { label: 'Actions', cls: 'act', nosort: true, get: (d) => `<span class="actions nowrap"><button type="button" class="btn sm" data-act="edit-driver-row" data-id="${d.id}" title="Edit ${esc(d.full_name)}" aria-label="Edit ${esc(d.full_name)}">${ICON.edit}<span class="lbl"> Edit</span></button></span>` }
   ];
   setTimeout(() => thumbsOnScreen($('#drv-table') || document), 0); // previews of the rows on this page only
@@ -240,11 +257,11 @@ function pageProfile(id) {
   return `<div class="ph" style="align-items:flex-start"><div class="pro-head">
       ${d.photo_file_id ? photoBox(d, 'driver', 'avatar') : `<div class="avatar">${esc(initials(d.full_name))}</div>`}
       <div class="t1"><h1>${esc(d.full_name)}</h1><p class="mono">${esc(d.driver_uid ? 'Driver ID ' + d.driver_uid : 'No Driver ID')} · ${esc(d.mobile || 'No mobile')} · S.No ${d.serial_no}</p>
-      <div class="badges">${catPills(d)}${statusPill(d.status)}${waPill(d.whatsapp_status)}${verPill(d.verification_status)}${driverBanBadge(d)}</div></div></div>
-    <div class="actions">${waButton(d.mobile_digits, 'btn wa')}<button class="btn" data-act="edit-driver">${ICON.edit} Edit</button>
+      <div class="badges">${catPills(d)}${statusTag(d.status)}${waTag(d.whatsapp_status)}${verTag(d.verification_status)}${driverBanBadge(d)}</div></div></div>
+    <div class="actions pro-acts">${telLink(d.mobile_digits, 'btn primary tel')}${waButton(d.mobile_digits, 'btn wa')}<button class="btn" data-act="edit-driver">${ICON.edit} Edit</button>
       ${d.whatsapp_status !== 'added' ? '<button class="btn" data-act="wa-added">Mark added to WhatsApp</button>' : ''}
       ${d.verification_status !== 'verified' ? '<button class="btn" data-act="mark-verified">Mark verified</button>' : ''}
-      <button class="btn danger" data-act="new-ban">${ICON.ban} Record ban</button>
+      <button class="btn danger-q" data-act="new-ban">${ICON.ban} Record ban</button>
       ${isAdmin() ? '<button class="btn" data-act="drive-folder" title="Open this driver\'s private folder in Google Drive">Drive folder</button>' : ''}
       ${isAdmin() ? '<button class="btn ghost" data-act="del-driver" title="Delete driver">Delete</button>' : ''}</div></div>
   ${banner}
@@ -260,7 +277,7 @@ function pageProfile(id) {
     </div></div>
   <div class="grid g2" style="margin-top:14px" id="sec-details">
     <div class="card"><div class="card-h"><h2>Driver & registration</h2></div><div class="card-b">${kv([
-      ['Driver name', esc(d.full_name)], ['Driver ID / UID', esc(d.driver_uid)], ['Mobile number', d.mobile ? esc(d.mobile) + ' ' + waButton(d.mobile_digits, 'icon-btn wa') : ''], ['Vehicle category (main)', esc(CAT[d.category])],
+      ['Driver name', esc(d.full_name)], ['Driver ID / UID', esc(d.driver_uid)], ['Mobile number', d.mobile ? esc(d.mobile) + ' ' + telLink(d.mobile_digits, 'icon-btn tel') + ' ' + waButton(d.mobile_digits, 'icon-btn wa') : ''], ['Vehicle category (main)', esc(CAT[d.category])],
       ['Additional service categories', (d.extra_categories || []).map((c) => esc(CAT[c])).join(', ')],
       ['Registration date', esc(fmtDate(d.registration_date))], ['Active / Inactive', statusPill(d.status)], ['HQ suspension status', esc(d.hq_suspension_status)],
       ['Added', `${esc(fmtDateTime(d.created_at))}${d.created_by_name ? ' by ' + esc(d.created_by_name) : d.source === 'import' ? ' · imported from ' + esc(d.source_sheet) + ' row ' + d.source_row : ''}`],
@@ -285,7 +302,7 @@ function pageProfile(id) {
   </div></div>
   <div class="sec-title" id="sec-docs"><h2>Documents</h2></div>
   <div class="card"><div class="card-b" id="pro-docs"><div class="muted small">Loading documents…</div></div></div>
-  <div class="sec-title" id="sec-bans"><h2>Ban history (${bans.length})</h2><button class="btn sm danger" data-act="new-ban">${ICON.plus} Record ban</button></div>
+  <div class="sec-title" id="sec-bans"><h2>Ban history (${bans.length})</h2><button class="btn sm danger-q" data-act="new-ban">${ICON.plus} Record ban</button></div>
   <div id="pro-bans">${bans.length ? bans.map((b) => banCard(b, unbans.filter((u) => u.ban_id === b.id))).join('') : '<div class="note">No bans recorded for this driver.</div>'}</div>
   <div class="sec-title"><h2>Unban history (${unbans.length})</h2></div>
   ${unbans.length ? tableHTML('pro-unbans', [
@@ -295,7 +312,7 @@ function pageProfile(id) {
     { label: 'Unbanned by', get: (u) => esc(u.requested_by_name), nosort: true },
     { label: 'Approval', get: (u) => pill(u.approval_status === 'approved' ? 'Approved' : u.approval_status === 'pending' ? 'Pending' : 'Rejected', u.approval_status === 'approved' ? 'green' : u.approval_status === 'pending' ? 'amber' : 'red') + (u.approved_by_name ? `<small class="muted" style="display:block">${esc(u.approved_by_name)}</small>` : ''), nosort: true },
     { label: 'Reason / remarks', cls: 'wrap', get: (u) => esc(u.reason) + (u.decision_note ? `<br><i class="small">${esc(u.decision_note)}</i>` : ''), nosort: true }
-  ], unbans, { pageSize: 100 }) : '<div class="note">No unbans.</div>'}
+  ], unbans, { pageSize: 100, cards: true }) : '<div class="note">No unbans.</div>'}
   <div class="sec-title" id="sec-visits"><h2>Office visit history (${joins.length})</h2></div>
   ${joins.length ? tableHTML('pro-join', [
     { label: 'Visit date', get: (j) => esc(fmtDate(j.visit_date) || j.visit_date_text || '') || '<span class="muted">—</span>', nosort: true },
@@ -531,14 +548,13 @@ function pageBans() {
   if (f.tab == null) f.tab = unbanDue().length ? 'due' : S.bans.some((b) => b.effective_status === 'pending_verification') ? 'pending_verification' : 'all';
   const n = (s) => S.bans.filter((b) => b.effective_status === s).length;
   S.redraw = () => { const el = $('#ban-table'); if (el) el.innerHTML = bansTable(); };
-  return `<div class="ph"><div><h1>Driver ban management</h1><p>Every ban stays here permanently – including expired, unbanned and rejected ones.</p></div>
+  return `<div class="ph"><div><h1>Ban management</h1><p>Every ban stays here permanently – including expired, unbanned and rejected ones.</p></div>
     <div class="actions">${exportButtons('export-bans')}<button class="btn danger" data-act="new-ban">${ICON.ban} Record ban</button></div></div>
   ${f.tab === 'due' && unbanDue().length ? `<div class="banner amber" style="margin-top:0">These bans have reached their last day. Check each one and unban the driver. ${isManager() ? '' : 'You can do this yourself; no approval is needed.'}</div>` : ''}
   <div class="tabs"><button class="${f.tab === 'due' ? 'on' : ''}" data-act="set-f" data-k="tab" data-v="due">Unban due<span class="n ${unbanDue().length ? 'alert' : ''}">${unbanDue().length}</span></button><button class="${f.tab === 'all' ? 'on' : ''}" data-act="set-f" data-k="tab" data-v="all">All<span class="n">${S.bans.length}</span></button>
     ${BAN_ORDER.map((s) => `<button class="${f.tab === s ? 'on' : ''}" data-act="set-f" data-k="tab" data-v="${s}">${esc(BAN[s][0])}<span class="n ${s === 'pending_verification' && n(s) ? 'alert' : ''}">${n(s)}</span></button>`).join('')}</div>
-  <div class="filters"><input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search driver, Driver ID, mobile, ban no." aria-label="Search bans">
-    ${optSel('cat', f.cat, catOptions(), 'All categories')}${optSel('reason', f.reason, BAN_REASONS.map((x) => [x, x]), 'Any reason')}
-    ${optSel('ev', f.ev, [['yes', 'With evidence'], ['no', 'No evidence']], 'Evidence: any')}${staffSelect('staff', f.staff, 'Any staff member')}${dateRange(f, 'Ban date')}${clearBtn(Object.assign({}, f, { tab: '' }))}</div>
+  ${foldFilters(Object.assign({}, f, { tab: '' }), `${optSel('cat', f.cat, catOptions(), 'All categories')}${optSel('reason', f.reason, BAN_REASONS.map((x) => [x, x]), 'Any reason')}
+    ${optSel('ev', f.ev, [['yes', 'With evidence'], ['no', 'No evidence']], 'Evidence: any')}${staffSelect('staff', f.staff, 'Any staff member')}${dateRange(f, 'Ban date')}${clearBtn(Object.assign({}, f, { tab: '' }))}`, `<input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search driver, Driver ID, mobile, ban no." aria-label="Search bans">`)}
   <div id="ban-table">${bansTable()}</div>`;
 }
 function bansTable() {
@@ -554,7 +570,7 @@ function bansTable() {
     { label: 'Banned by', get: (b) => esc(b.banned_by_name), sort: (b) => b.banned_by_name },
     { label: 'Verified by', get: (b) => esc(b.verified_by_name || '') + (b.verified_at ? `<small class="muted" style="display:block">${esc(fmtDate(dateOfTs(b.verified_at)))}</small>` : ''), sort: (b) => b.verified_by_name },
     { label: 'Status', get: (b) => banPill(b.effective_status), sort: (b) => BAN_ORDER.indexOf(b.effective_status) }
-  ], filterBans(F('bans')), { rowAttrs: (b) => `class="click" data-act="ban" data-id="${b.id}"`, empty: 'No bans here.' });
+  ], filterBans(F('bans')), { rowAttrs: (b) => `class="click" data-act="ban" data-id="${b.id}"`, empty: 'No bans here.', cards: true });
 }
 ACT['export-bans'] = (el) => exportRows('Driver bans', [
   ['Ban No', (b) => b.ban_no], ['Driver Name', (b) => b.driver_name], ['Driver ID / UID', (b) => b.driver_uid], ['Mobile Number', (b) => b.driver_mobile],
