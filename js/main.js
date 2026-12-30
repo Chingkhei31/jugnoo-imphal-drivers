@@ -16,11 +16,9 @@ function parseRoute() {
 }
 
 const NAV = [
-  { sec: 'Overview' },
   { r: 'dashboard', label: 'Dashboard', icon: 'dash' },
   { sec: 'Drivers' },
   { r: 'drivers', label: 'Driver database', icon: 'users', count: () => S.drivers.length },
-  ...CAT_ORDER.map((c) => ({ r: 'drivers', cat: c, label: CAT[c], sub: true, count: () => S.drivers.filter((d) => hasCat(d, c)).length })),
   { r: 'joining', label: 'New Registration', icon: 'join', count: () => S.joining.filter((j) => JOIN_OPEN.includes(j.joining_status)).length },
   { sec: 'Rides and customers' },
   { r: 'incidents', label: 'Ride Incident Management', icon: 'alert', count: () => (S.incidents ? S.incidents.filter(incOpen).length : 0), alert: true },
@@ -48,9 +46,9 @@ function shell(inner) {
   const nav = NAV.map((n) => {
     if (n.sec) return `<div class="sec">${esc(n.sec)}</div>`;
     if (n.show && !n.show()) return '';
-    const on = r.name === n.r && (n.cat ? r.cat === n.cat : !(n.r === 'drivers' && r.cat)) || (n.r === 'drivers' && !n.cat && r.name === 'driver') || (n.r === 'incidents' && r.name === 'incident') || !!(n.on && n.on(r));
+    const on = r.name === n.r || (n.r === 'drivers' && r.name === 'driver') || (n.r === 'incidents' && r.name === 'incident') || !!(n.on && n.on(r));
     const c = n.count ? n.count() : null;
-    return `<a href="#/${n.r}${n.cat ? '/' + CAT_SLUG[n.cat] : ''}" class="${on ? 'on' : ''} ${n.sub ? 'sub' : ''}">${n.icon ? ICON[n.icon] : ''}<span>${esc(n.label)}</span>${c != null && (c > 0 || !n.alert) ? `<span class="cnt ${n.alert && c ? 'alert' : ''}">${num(c)}</span>` : ''}</a>`;
+    return `<a href="#/${n.r}" class="${on ? 'on' : ''}">${n.icon ? ICON[n.icon] : ''}<span>${esc(n.label)}</span>${c != null && (c > 0 || !n.alert) ? `<span class="cnt ${n.alert && c ? 'alert' : ''}">${num(c)}</span>` : ''}</a>`;
   }).join('');
   return `<div class="app">
     <aside class="side" id="side"><div class="brand"><div class="brand-mark">J</div><div><b>${esc(CFG.orgName || 'Jugnoo Imphal')}</b><small>Driver Management</small></div></div>
@@ -59,7 +57,7 @@ function shell(inner) {
     <div class="main">
       <header class="top"><button class="btn menu-btn" data-act="menu" aria-label="Menu">${ICON.menu}</button>
         ${navAt > 0 || S.page !== 'dashboard' ? `<button type="button" class="btn back-btn" data-act="go-back" title="Go back to the page before" aria-label="Back">${ICON.back}<span>Back</span></button>` : ''}
-        <div class="search" role="search">${ICON.search}<input id="gsearch" type="search" placeholder="Search driver, Driver ID, phone, vehicle no., RC / CC / INC number or ride ID" autocomplete="off" aria-label="Search drivers"><div class="search-drop hidden" id="gdrop"></div></div>
+        <div class="search" role="search">${ICON.search}<input id="gsearch" type="search" placeholder="${window.innerWidth <= 640 ? 'Search…' : 'Search driver, Driver ID, phone, vehicle no., RC / CC / INC number or ride ID'}" autocomplete="off" aria-label="Search drivers"><div class="search-drop hidden" id="gdrop"></div></div>
         <div class="top-right"><button type="button" class="btn sm undo-btn" data-act="undo-list" title="See recent changes and undo a mistake">${ICON.undo}<span>Undo</span></button>${S.refreshing ? '<span class="upd-pill" id="upd-pill">Updating…</span>' : ''}<span class="small muted who-name">${esc(S.me.full_name)} · ${esc(ROLE[S.me.role])}</span></div></header>
       ${dueStrip()}<main class="content" id="page">${inner}</main>
     </div></div>`;
@@ -153,7 +151,7 @@ document.addEventListener('input', (e) => {
   const el = e.target.closest('[data-f]');
   if (!el || !S.page) return;
   F(S.page)[el.dataset.f] = el.value;
-  Object.keys(S.ui).forEach((k) => { if (S.ui[k]) S.ui[k].page = 0; });
+  Object.keys(S.ui).forEach((k) => { if (S.ui[k] && typeof S.ui[k] === 'object') S.ui[k].page = 0; });
   clearTimeout(ftimer);
   const go = () => (S.redraw ? S.redraw() : render());
   if (el.type === 'search' || el.type === 'text') ftimer = setTimeout(go, 160); else go();
@@ -161,6 +159,8 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   const ps = e.target.closest('select[data-ps]');
   if (ps) { const st = S.ui[ps.dataset.ps]; if (st) { st.ps = Number(ps.value); st.page = 0; (S.redraw || render)(); } return; }
+  const so = e.target.closest('select[data-sort]');
+  if (so) { const st = S.ui[so.dataset.sort]; if (st) { st.sort = so.value === '' ? null : Number(so.value); st.dir = 'asc'; st.page = 0; (S.redraw || render)(); } return; }
   const el = e.target.closest('select[data-f], input[type=date][data-f]');
   if (!el || !S.page) return;
   F(S.page)[el.dataset.f] = el.value;
@@ -286,7 +286,7 @@ async function refreshInBackground() {
 // ---------------------------------------------------------------- automatic updates
 // The version of this copy of the app. When a new version is published, change it here,
 // in version.json and in every ?v= in index.html, all to the same value.
-const APP_VERSION = '2026-12-30.2';
+const APP_VERSION = '2026-12-30.3';
 const UPDATE_KEY = 'jdms_update_try';
 let updateTimer = null;
 let updateNoted = false;

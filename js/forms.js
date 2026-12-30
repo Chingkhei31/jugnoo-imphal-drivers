@@ -10,8 +10,10 @@ function driverForm(d = {}, preset = {}) {
     ${field('Driver ID / UID', `<input name="driver_uid" value="${val(v.driver_uid)}" inputmode="numeric" autocomplete="off">`, { hint: 'Jugnoo Driver ID. Must be unique.' })}
     ${field('Registered mobile number', `<input name="mobile" value="${val(v.mobile)}" inputmode="tel" autocomplete="off" placeholder="10-digit number">`)}
     ${field('Vehicle category', selectHTML('category', catOptions(), v.category, { req: true, blank: 'Choose category' }), { req: true })}
-    ${field('Registration date', `<input type="date" name="registration_date" value="${val(v.registration_date)}">`)}
     ${field('Status', selectHTML('status', [['active', 'Active'], ['inactive', 'Inactive']], v.status, { blank: 'Not recorded' }))}
+    ${field('Vehicle registration number', `<input name="vehicle_reg_no" value="${val(v.vehicle_reg_no)}" autocomplete="off">`)}
+    <details class="full more" ${isNew ? '' : 'open'}><summary>More details <span class="small muted">WhatsApp, verification, vehicle, follow-up, remarks</span></summary><div class="form">
+    ${field('Registration date', `<input type="date" name="registration_date" value="${val(v.registration_date)}">`)}
     <div class="fieldset">WhatsApp group</div>
     ${field('WhatsApp group', selectHTML('whatsapp_status', [['added', 'Added'], ['not_added', 'Not Added']], v.whatsapp_status, { blank: 'Not recorded' }))}
     ${field('Added to WhatsApp by', selectHTML('whatsapp_added_by', staffOptions(v.whatsapp_added_by), v.whatsapp_added_by ?? (isNew ? '' : ''), { blank: 'Me (automatic)' }), { hint: 'Leave as "Me" if you are adding them now.' })}
@@ -25,7 +27,6 @@ function driverForm(d = {}, preset = {}) {
     <div class="fieldset">Vehicle</div>
     ${field('Vehicle make', `<input name="vehicle_make" list="dl-make" value="${val(v.vehicle_make)}" autocomplete="off" maxlength="60" placeholder="e.g. Maruti Suzuki">`, { hint: 'Choose from the list or type one that is not listed.' })}
     ${field('Vehicle model', `<input name="vehicle_model" list="dl-model" value="${val(v.vehicle_model)}" autocomplete="off" maxlength="60" placeholder="e.g. Alto K10">`)}
-    ${field('Vehicle registration number', `<input name="vehicle_reg_no" value="${val(v.vehicle_reg_no)}" autocomplete="off">`)}
     ${field('Vehicle colour', `<input name="vehicle_colour" value="${val(v.vehicle_colour)}" autocomplete="off" maxlength="40" placeholder="e.g. White">`)}
     ${field('Vehicle model year', `<input name="vehicle_year" value="${val(v.vehicle_year)}" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="e.g. 2021">`)}
     ${field('Vehicle ownership', `<input name="vehicle_ownership" value="${val(v.vehicle_ownership)}" placeholder="Owned / Not owned">`)}
@@ -37,6 +38,7 @@ function driverForm(d = {}, preset = {}) {
     ${field('Timeline days', `<input name="timeline_days" value="${val(v.timeline_days)}">`)}
     ${field('HQ suspension status', `<input name="hq_suspension_status" value="${val(v.hq_suspension_status)}">`)}
     ${field('Remarks', `<textarea name="remarks">${val(v.remarks)}</textarea>`, { full: true })}
+    </div></details>
   </form>`;
   const m = openModal({
     title: isNew ? 'Add driver' : `Edit driver – ${d.full_name}`, wide: true, body,
