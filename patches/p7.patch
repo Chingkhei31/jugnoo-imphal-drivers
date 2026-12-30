@@ -73,3 +73,4 @@ diff --git a/js/reckless.js b/js/reckless.js
  ACT['rc-more'] = (el) => { S.ui['rcAll' + el.dataset.id] = { page: 0 }; const x = $('#pro-rc'); if (x) x.innerHTML = rcOfDriver(S.byId.get(el.dataset.id)); };
 -const rcProfileBtns = (id) => `<button class="btn sm" data-act="rc-new" data-driver="${id}">${ICON.plus} New incident</button><button class="btn sm" data-act="rc-rides" data-driver="${id}">Ride history</button>${isAdmin() ? `<button class="btn sm" data-act="rc-warn" data-driver="${id}">Record warning</button>` : ''}`;
 +const rcProfileBtns = (id) => `<button class="btn sm" data-act="rc-new" data-driver="${id}">${ICON.plus} Flagged Driver</button><button class="btn sm" data-act="rc-rides" data-driver="${id}">Ride history</button>${isAdmin() ? `<button class="btn sm" data-act="rc-warn" data-driver="${id}">Record warning</button>` : ''}`;
+ 
