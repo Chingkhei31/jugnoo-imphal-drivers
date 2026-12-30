@@ -1,0 +1,252 @@
+diff --git a/index.html b/index.html
+--- a/index.html
++++ b/index.html
+@@ -21,3 +21,3 @@
+ <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" data-late>
+-<link rel="stylesheet" href="styles.css?v=2026-12-30.2">
++<link rel="stylesheet" href="styles.css?v=2026-12-30.3">
+ </head>
+@@ -28,15 +28,15 @@
+ 
+-<script src="config.js?v=2026-12-30.2"></script>
+-<script src="js/api.js?v=2026-12-30.2"></script>
+-<script src="js/core.js?v=2026-12-30.2"></script>
+-<script src="js/uploads.js?v=2026-12-30.2"></script>
+-<script src="js/forms.js?v=2026-12-30.2"></script>
+-<script src="js/docs.js?v=2026-12-30.2"></script>
+-<script src="js/pages.js?v=2026-12-30.2"></script>
+-<script src="js/pages2.js?v=2026-12-30.2"></script>
+-<script src="js/incidents.js?v=2026-12-30.2"></script>
+-<script src="js/complaints.js?v=2026-12-30.2"></script>
+-<script src="js/reckless.js?v=2026-12-30.2"></script>
+-<script src="js/undo.js?v=2026-12-30.2"></script>
+-<script src="js/main.js?v=2026-12-30.2"></script>
++<script src="config.js?v=2026-12-30.3"></script>
++<script src="js/api.js?v=2026-12-30.3"></script>
++<script src="js/core.js?v=2026-12-30.3"></script>
++<script src="js/uploads.js?v=2026-12-30.3"></script>
++<script src="js/forms.js?v=2026-12-30.3"></script>
++<script src="js/docs.js?v=2026-12-30.3"></script>
++<script src="js/pages.js?v=2026-12-30.3"></script>
++<script src="js/pages2.js?v=2026-12-30.3"></script>
++<script src="js/incidents.js?v=2026-12-30.3"></script>
++<script src="js/complaints.js?v=2026-12-30.3"></script>
++<script src="js/reckless.js?v=2026-12-30.3"></script>
++<script src="js/undo.js?v=2026-12-30.3"></script>
++<script src="js/main.js?v=2026-12-30.3"></script>
+ </body>
+diff --git a/js/complaints.js b/js/complaints.js
+--- a/js/complaints.js
++++ b/js/complaints.js
+@@ -180,3 +180,3 @@
+   return `${head}${careMore()}${dateChips(f)}
+-  <div class="filters">${optSel('cat', f.cat, catOptions(), 'All vehicle categories')}${staffSelect('staff', f.staff)}${dateRange(f, 'Custom dates')}${clearBtn(g)}</div>
++  ${foldFilters(g, `${optSel('cat', f.cat, catOptions(), 'All vehicle categories')}${staffSelect('staff', f.staff)}${dateRange(f, 'Custom dates')}${clearBtn(g)}`)}
+   ${cmpTiles(f)}
+diff --git a/js/forms.js b/js/forms.js
+--- a/js/forms.js
++++ b/js/forms.js
+@@ -12,4 +12,6 @@
+     ${field('Vehicle category', selectHTML('category', catOptions(), v.category, { req: true, blank: 'Choose category' }), { req: true })}
+-    ${field('Registration date', `<input type="date" name="registration_date" value="${val(v.registration_date)}">`)}
+     ${field('Status', selectHTML('status', [['active', 'Active'], ['inactive', 'Inactive']], v.status, { blank: 'Not recorded' }))}
++    ${field('Vehicle registration number', `<input name="vehicle_reg_no" value="${val(v.vehicle_reg_no)}" autocomplete="off">`)}
++    <details class="full more" ${isNew ? '' : 'open'}><summary>More details <span class="small muted">WhatsApp, verification, vehicle, follow-up, remarks</span></summary><div class="form">
++    ${field('Registration date', `<input type="date" name="registration_date" value="${val(v.registration_date)}">`)}
+     <div class="fieldset">WhatsApp group</div>
+@@ -27,3 +29,2 @@
+     ${field('Vehicle model', `<input name="vehicle_model" list="dl-model" value="${val(v.vehicle_model)}" autocomplete="off" maxlength="60" placeholder="e.g. Alto K10">`)}
+-    ${field('Vehicle registration number', `<input name="vehicle_reg_no" value="${val(v.vehicle_reg_no)}" autocomplete="off">`)}
+     ${field('Vehicle colour', `<input name="vehicle_colour" value="${val(v.vehicle_colour)}" autocomplete="off" maxlength="40" placeholder="e.g. White">`)}
+@@ -39,2 +40,3 @@
+     ${field('Remarks', `<textarea name="remarks">${val(v.remarks)}</textarea>`, { full: true })}
++    </div></details>
+   </form>`;
+diff --git a/js/incidents.js b/js/incidents.js
+--- a/js/incidents.js
++++ b/js/incidents.js
+@@ -72,3 +72,3 @@
+   ['incidents', 'feedback', 'customer-complaints', 'driver-complaints', 'reckless-cases'].forEach((r) => { const a = $(`.nav a[href="#/${r}"]`), n = NAV.find((x) => x.r === r), c = n && n.count(); if (!a) return; $('.cnt', a)?.remove(); if (c) a.insertAdjacentHTML('beforeend', `<span class="cnt alert">${num(c)}</span>`); });
+-  if (S.page === 'dashboard') { const el = $('#dash-care'); if (el) el.innerHTML = careGroups(F('dashboard')); }
++  if (S.page === 'dashboard') { const el = $('#dash-care'); if (el) el.innerHTML = careGroups(F('dashboard')); const t = $('#dash-todo'); if (t) t.innerHTML = dashTodo(); dashAllBtn(); }
+   if (S.page === 'driver') { const el = $('#pro-care'), d = S.byId.get(S.profileId); if (el && d) el.innerHTML = careOfDriver(d); const cx = $('#pro-cmp'); if (cx && d) cx.innerHTML = cmpOfDriver(d); const rx = $('#pro-rc'); if (rx && d) rx.innerHTML = rcOfDriver(d); }
+diff --git a/js/main.js b/js/main.js
+--- a/js/main.js
++++ b/js/main.js
+@@ -18,3 +18,2 @@
+ const NAV = [
+-  { sec: 'Overview' },
+   { r: 'dashboard', label: 'Dashboard', icon: 'dash' },
+@@ -22,3 +21,2 @@
+   { r: 'drivers', label: 'Driver database', icon: 'users', count: () => S.drivers.length },
+-  ...CAT_ORDER.map((c) => ({ r: 'drivers', cat: c, label: CAT[c], sub: true, count: () => S.drivers.filter((d) => hasCat(d, c)).length })),
+   { r: 'joining', label: 'New Registration', icon: 'join', count: () => S.joining.filter((j) => JOIN_OPEN.includes(j.joining_status)).length },
+@@ -50,5 +48,5 @@
+     if (n.show && !n.show()) return '';
+-    const on = r.name === n.r && (n.cat ? r.cat === n.cat : !(n.r === 'drivers' && r.cat)) || (n.r === 'drivers' && !n.cat && r.name === 'driver') || (n.r === 'incidents' && r.name === 'incident') || !!(n.on && n.on(r));
++    const on = r.name === n.r || (n.r === 'drivers' && r.name === 'driver') || (n.r === 'incidents' && r.name === 'incident') || !!(n.on && n.on(r));
+     const c = n.count ? n.count() : null;
+-    return `<a href="#/${n.r}${n.cat ? '/' + CAT_SLUG[n.cat] : ''}" class="${on ? 'on' : ''} ${n.sub ? 'sub' : ''}">${n.icon ? ICON[n.icon] : ''}<span>${esc(n.label)}</span>${c != null && (c > 0 || !n.alert) ? `<span class="cnt ${n.alert && c ? 'alert' : ''}">${num(c)}</span>` : ''}</a>`;
++    return `<a href="#/${n.r}" class="${on ? 'on' : ''}">${n.icon ? ICON[n.icon] : ''}<span>${esc(n.label)}</span>${c != null && (c > 0 || !n.alert) ? `<span class="cnt ${n.alert && c ? 'alert' : ''}">${num(c)}</span>` : ''}</a>`;
+   }).join('');
+@@ -61,3 +59,3 @@
+         ${navAt > 0 || S.page !== 'dashboard' ? `<button type="button" class="btn back-btn" data-act="go-back" title="Go back to the page before" aria-label="Back">${ICON.back}<span>Back</span></button>` : ''}
+-        <div class="search" role="search">${ICON.search}<input id="gsearch" type="search" placeholder="Search driver, Driver ID, phone, vehicle no., RC / CC / INC number or ride ID" autocomplete="off" aria-label="Search drivers"><div class="search-drop hidden" id="gdrop"></div></div>
++        <div class="search" role="search">${ICON.search}<input id="gsearch" type="search" placeholder="${window.innerWidth <= 640 ? 'Search…' : 'Search driver, Driver ID, phone, vehicle no., RC / CC / INC number or ride ID'}" autocomplete="off" aria-label="Search drivers"><div class="search-drop hidden" id="gdrop"></div></div>
+         <div class="top-right"><button type="button" class="btn sm undo-btn" data-act="undo-list" title="See recent changes and undo a mistake">${ICON.undo}<span>Undo</span></button>${S.refreshing ? '<span class="upd-pill" id="upd-pill">Updating…</span>' : ''}<span class="small muted who-name">${esc(S.me.full_name)} · ${esc(ROLE[S.me.role])}</span></div></header>
+@@ -155,3 +153,3 @@
+   F(S.page)[el.dataset.f] = el.value;
+-  Object.keys(S.ui).forEach((k) => { if (S.ui[k]) S.ui[k].page = 0; });
++  Object.keys(S.ui).forEach((k) => { if (S.ui[k] && typeof S.ui[k] === 'object') S.ui[k].page = 0; });
+   clearTimeout(ftimer);
+@@ -163,2 +161,4 @@
+   if (ps) { const st = S.ui[ps.dataset.ps]; if (st) { st.ps = Number(ps.value); st.page = 0; (S.redraw || render)(); } return; }
++  const so = e.target.closest('select[data-sort]');
++  if (so) { const st = S.ui[so.dataset.sort]; if (st) { st.sort = so.value === '' ? null : Number(so.value); st.dir = 'asc'; st.page = 0; (S.redraw || render)(); } return; }
+   const el = e.target.closest('select[data-f], input[type=date][data-f]');
+@@ -288,3 +288,3 @@
+ // in version.json and in every ?v= in index.html, all to the same value.
+-const APP_VERSION = '2026-12-30.2';
++const APP_VERSION = '2026-12-30.3';
+ const UPDATE_KEY = 'jdms_update_try';
+diff --git a/js/pages2.js b/js/pages2.js
+--- a/js/pages2.js
++++ b/js/pages2.js
+@@ -24,3 +24,3 @@
+   <div class="tabs">${[['pending', 'Waiting for approval'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['all', 'All']].map(([k, l]) => `<button class="${f.tab === k ? 'on' : ''}" data-act="set-f" data-k="tab" data-v="${k}">${l}<span class="n ${k === 'pending' && n('pending') ? 'alert' : ''}">${k === 'all' ? S.unbans.length : n(k)}</span></button>`).join('')}</div>
+-  <div class="filters"><input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search driver" aria-label="Search unbans">${optSel('cat', f.cat, catOptions(), 'All categories')}${staffSelect('staff', f.staff)}${dateRange(f, 'Unban date')}</div>
++  ${foldFilters(Object.assign({}, f, { tab: '', driver: '' }), `${optSel('cat', f.cat, catOptions(), 'All categories')}${staffSelect('staff', f.staff)}${dateRange(f, 'Unban date')}`, `<input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search driver" aria-label="Search unbans">`)}
+   <div id="unban-table">${unbansTable()}</div>`;
+@@ -39,3 +39,3 @@
+     { label: 'Approval', get: (u) => pill(u.approval_status === 'approved' ? 'Approved' : u.approval_status === 'pending' ? 'Waiting' : 'Rejected', u.approval_status === 'approved' ? 'green' : u.approval_status === 'pending' ? 'amber' : 'red') + (u.approved_by_name ? `<small class="muted" style="display:block">${esc(u.approved_by_name)} · ${esc(fmtDate(dateOfTs(u.approved_at)))}</small>` : ''), sort: (u) => u.approval_status }
+-  ], filterUnbans(F('unbans')), { rowAttrs: (u) => `class="click" data-act="${u.approval_status === 'pending' && isManager() ? 'unban-decide' : 'ban'}" data-id="${u.approval_status === 'pending' && isManager() ? u.id : u.ban_id}"`, empty: 'No unbans here.' });
++  ], filterUnbans(F('unbans')), { rowAttrs: (u) => `class="click" data-act="${u.approval_status === 'pending' && isManager() ? 'unban-decide' : 'ban'}" data-id="${u.approval_status === 'pending' && isManager() ? u.id : u.ban_id}"`, empty: 'No unbans here.', cards: true });
+ }
+@@ -69,4 +69,3 @@
+     <div class="actions">${exportButtons('export-activity')}</div></div>
+-  <div class="filters"><input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search driver name, Driver ID or details" aria-label="Search activity">
+-    ${staffSelect('staff', f.staff)}${optSel('grp', f.grp, ACTION_GROUPS, 'All actions')}${dateRange(f)}</div>
++  ${foldFilters(f, `${staffSelect('staff', f.staff)}${optSel('grp', f.grp, ACTION_GROUPS, 'All actions')}${dateRange(f)}`, `<input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="Search driver name, Driver ID or details" aria-label="Search activity">`)}
+   <div id="act-body"><div class="loading" style="min-height:20vh"><div><div class="spin"></div>Loading activity…</div></div></div>`;
+@@ -129,3 +128,3 @@
+     { label: 'Details', cls: 'wrap', get: (a) => `<span class="small">${esc(a.summary || '')}</span>${a.changes && a.action.endsWith('updated') ? `<details class="raw"><summary>What changed</summary><table>${Object.entries(a.changes).map(([k, v]) => `<tr><td class="muted">${esc(k.replace(/_/g, ' '))}</td><td>${esc(JSON.stringify(Array.isArray(v) ? v[0] : ''))} → ${esc(JSON.stringify(Array.isArray(v) ? v[1] : v))}</td></tr>`).join('')}</table></details>` : ''}`, nosort: true }
+-  ], rows, { pageSize: 100, empty: 'No activity in these dates.' })}`;
++  ], rows, { pageSize: 100, empty: 'No activity in these dates.', cards: true })}`;
+ }
+@@ -287,4 +286,4 @@
+     { label: 'Phone', get: (s) => esc(s.phone || ''), nosort: true },
+-    { label: '', get: (s) => isAdmin() ? `<span class="actions"><button class="btn sm" data-act="edit-staff" data-id="${s.id}">Edit</button>${s.user_id && s.id !== S.me.staff_id ? `<button class="btn sm" data-act="reset-login" data-id="${s.id}">Reset login</button>` : ''}</span>` : '', nosort: true }
+-  ], S.staff, { pageSize: 100 })}
++    { label: '', cls: 'act', get: (s) => isAdmin() ? `<span class="actions"><button class="btn sm" data-act="edit-staff" data-id="${s.id}">Edit</button>${s.user_id && s.id !== S.me.staff_id ? `<button class="btn sm" data-act="reset-login" data-id="${s.id}">Reset login</button>` : ''}</span>` : '', nosort: true }
++  ], S.staff, { pageSize: 100, cards: true })}
+   <div class="grid g2" style="margin-top:16px">
+@@ -313,4 +312,4 @@
+     { label: 'Drivers', get: (x) => num(S.drivers.filter((d) => hasCat(d, x.category) && norm(d.vehicle_make) === norm(x.make) && norm(d.vehicle_model) === norm(x.model)).length), nosort: true },
+-    { label: '', nosort: true, get: (x) => isAdmin() ? `<span class="actions"><button class="btn sm" data-act="edit-vmodel" data-id="${x.id}">Edit</button><button class="btn sm" data-act="toggle-vmodel" data-id="${x.id}">${x.is_active ? 'Switch off' : 'Switch on'}</button></span>` : '' }
+-  ], S.vehicle_models || [], { pageSize: 50, empty: 'No vehicle models in the list yet.' })}`;
++    { label: '', cls: 'act', nosort: true, get: (x) => isAdmin() ? `<span class="actions"><button class="btn sm" data-act="edit-vmodel" data-id="${x.id}">Edit</button><button class="btn sm" data-act="toggle-vmodel" data-id="${x.id}">${x.is_active ? 'Switch off' : 'Switch on'}</button></span>` : '' }
++  ], S.vehicle_models || [], { pageSize: 50, empty: 'No vehicle models in the list yet.', cards: true })}`;
+ }
+diff --git a/styles.css b/styles.css
+--- a/styles.css
++++ b/styles.css
+@@ -511,3 +511,3 @@
+ @media (max-width:640px){
+-  .undo-btn{padding:0 10px}.undo-btn span{display:none}
++  .undo-btn{padding:0 10px}
+   .move-bar .btn{width:100%}
+@@ -558 +558,88 @@
+ @media (max-width:640px){.rc-bars .bar-row{grid-template-columns:minmax(0,1fr) 70px 56px}.rc-counts>div{flex:1 1 130px}.sec-title{flex-wrap:wrap}}
++
++/* ---------- 30 Dec 2026: design review ---------- */
++.btn.danger-q{color:var(--red);border-color:#f0c4c0}.btn.danger-q:hover{background:#fff5f4}
++.btn.tel svg,.icon-btn.tel svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
++.icon-btn.tel{color:var(--blue)}.icon-btn.tel:hover{background:var(--blue-bg)}
++/* needs attention */
++.todo-card{padding:14px 16px 16px;margin-bottom:16px}
++.todo{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:8px;margin-top:10px}
++.todo-i{display:flex;align-items:center;gap:12px;min-height:48px;padding:8px 12px;border-radius:9px;background:var(--amber-bg);color:var(--ink);text-decoration:none!important;font-weight:550;font-size:14.5px;line-height:1.3}
++.todo-i b{font-size:20px;min-width:26px;color:var(--amber);font-variant-numeric:tabular-nums}
++.todo-i.red{background:var(--red-bg)}.todo-i.red b{color:var(--red)}
++.todo-i small{display:block;font-weight:400;font-size:13px;color:#4c525e}
++.todo-i:hover{filter:brightness(.98)}
++.quick-more{display:none}#dash-all{margin:0 0 16px}
++/* driver list: the marks with their full names, for screens without room for every column */
++.st-all,.veh-sm{display:none}.st-all{flex-wrap:wrap;gap:5px}
++.t td.name small.veh-sm{display:none}
++/* driver form */
++.more{border-top:1px solid var(--line);padding-top:4px}.more>summary{cursor:pointer;font-weight:650;font-size:14.5px;padding:12px 0}.more>summary .small{font-weight:400;margin-left:6px}.more[open]>summary{margin-bottom:6px}
++/* Save and Cancel stay in sight in long forms */
++.modal-f{position:sticky;bottom:0;z-index:4}.picker-list{z-index:6}
++.t-sort{display:none;align-items:center;gap:8px;margin:0 0 8px;font-size:13px;color:var(--muted)}
++.t-sort label{display:flex;align-items:center;gap:6px}.t-sort select{height:38px;border:1px solid var(--line);border-radius:9px;background:#fff;padding:0 8px;font-size:14px;max-width:210px}
++@media (max-width:1260px) and (min-width:641px){
++  .t th.c-more,.t td.c-more,.t th.c-cat,.t td.c-cat,.st-one{display:none}
++  .st-all{display:flex;min-width:237px}.compact .mob-in{flex-wrap:wrap;width:124px}.compact .icon-btn{width:40px;height:40px}.t td.name small.veh-sm{display:block}
++}
++@media (max-width:1180px){
++  .fold-btn{display:inline-flex}
++  .filters.fold>input[type=search]{flex:1 1 0;width:auto;min-width:0;max-width:none}
++  .filters.fold:not(.open)>:not(input[type=search]):not(.fold-btn){display:none}
++  .t-sort:not(.compact){display:flex}
++}
++@media (min-width:641px) and (max-width:800px){.t.t-cards.compact th,.t.t-cards.compact td{padding-left:4px;padding-right:4px}.t.t-cards.compact td.name{min-width:110px}}
++/* tablets: two cards in a row instead of a table that is cut off */
++@media (min-width:641px) and (max-width:1180px){
++  .tbl-wrap:has(>.t-cards:not(.compact)){background:none;border:0;box-shadow:none;overflow:visible}
++  .t.t-cards:not(.compact),.t.t-cards:not(.compact) tr{display:block;width:100%}
++  .t.t-cards:not(.compact) thead{display:none}
++  .t.t-cards:not(.compact) tbody{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
++  .t.t-cards:not(.compact) tr{background:#fff;border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:12px 14px}
++  .t.t-cards:not(.compact) tr:has(td[colspan]){grid-column:1/-1}
++  .t.t-cards:not(.compact) td{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:3px 0!important;border:0;text-align:right;max-width:none;min-width:0}
++  .t.t-cards:not(.compact) td::before{content:attr(data-label);color:var(--muted);font-size:12.5px;text-align:left;flex:none}
++  .t.t-cards:not(.compact) td.wrap,.t.t-cards:not(.compact) td.name{max-width:none;min-width:0}
++  .t.t-cards:not(.compact) td.name{display:block;text-align:left;font-size:15.5px;padding-bottom:4px!important}
++  .t.t-cards:not(.compact) td.name::before,.t.t-cards:not(.compact) td.act::before,.t.t-cards:not(.compact) td[colspan]::before{display:none}
++  .t.t-cards:not(.compact) td.act{padding-top:8px!important}.t.t-cards:not(.compact) td.act .btn{flex:1;max-width:none!important}
++  .t.t-cards:not(.compact) td[colspan]{display:block}
++}
++@media (max-width:640px){.t.t-cards td.none{display:none}}@media (max-width:1180px){.t.t-cards:not(.compact) td.none{display:none}}
++.t.t-cards td.act .actions{flex:1}.t.t-cards td.act .actions .btn{flex:1;width:auto}
++@media (min-width:1181px){.t.t-cards td.act .actions{justify-content:flex-end}.t.t-cards td.act .actions .btn{flex:none}}
++/* fingers: buttons, boxes and links big enough to hit */
++@media (max-width:900px),(pointer:coarse){
++  .btn,.filters input,.filters select,.f input:not([type=checkbox]):not([type=radio]),.f select,.t-sort select,.t-foot .ps select{height:44px}
++  .btn.sm,.chip,.jump button{height:40px}.t td.act .btn.two-line{min-height:40px}.icon-btn{width:44px;height:44px}
++  .chip .x{width:28px;height:28px}
++  .nav a{min-height:44px}.tabs button{min-height:44px}
++  .bar-row a,.stat-group+p a{padding:9px 0}.card-h>a.small{padding:9px 0}
++  details>summary{min-height:40px;align-content:center}
++  .side-foot a{display:inline-block;padding:8px 0}
++}
++@media (max-width:900px){
++  /* sign in: the form first, a thin dark bar above it */
++  .login-wrap{min-height:0;align-content:start}.login-art{padding:16px 20px}.login-art>div:not(.brand),.login-art>p{display:none}.login-box{padding:28px 20px}
++  .upd-pill{position:absolute;right:14px;bottom:-12px;margin:0}
++}
++@media (max-width:640px){
++  .todo{grid-template-columns:minmax(0,1fr)}.todo-card{padding:12px}
++  .quick:not(.open) .qbtn:nth-child(n+5){display:none}
++  .quick{margin-bottom:8px}.quick-more{display:flex;width:100%;margin:0 0 14px}
++  .cat-chips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.cat-chips .chip{flex:none}
++  .fold-btn{flex:0 0 auto}.filters.fold>.fold-btn:first-child{flex:1 1 100%}
++  .pro-acts{width:100%}.pro-acts .btn{flex:1 1 auto}.pro-acts .tel,.pro-acts .wa{flex:1 1 30%}
++  .t-sort.compact{display:flex}
++  /* a driver in four short lines */
++  .t.t-cards.compact tr{grid-template-columns:auto minmax(0,1fr) auto;row-gap:4px;position:relative}
++  .t.t-cards.compact td.c-more,.t.t-cards.compact td.c-cat,.t.t-cards.compact .st-one{display:none}
++  .t.t-cards.compact .st-all{display:flex}.t.t-cards.compact td.name small.veh-sm{display:block}
++  .t.t-cards.compact td.mob::before,.t.t-cards.compact td.c-st::before{display:none}
++  .t.t-cards.compact td.mob,.t.t-cards.compact td.c-st{grid-column:2/-1;padding:0}
++  .t.t-cards.compact td.act{grid-column:3;grid-row:1;padding:0;align-items:flex-start}
++  .t.t-cards.compact .icon-btn{width:40px;height:40px}.t.t-cards.compact td.act .btn{width:44px;height:40px;padding:0}.t.t-cards.compact td.act .lbl{display:none}
++  .t.t-cards.compact td.name{grid-column:2}.t.t-cards.compact td.ph-cell{grid-row:1/span 3}
++  .modal-bg{padding:12px 8px}.modal-h{padding:12px 16px}.modal-b{padding:14px 16px}.modal-f{padding:10px 16px}.modal-f .btn[data-submit]{flex:1}
++}
+diff --git a/version.json b/version.json
+--- a/version.json
++++ b/version.json
+@@ -1 +1 @@
+-{"version":"2026-12-30.2"}
++{"version":"2026-12-30.3"}
