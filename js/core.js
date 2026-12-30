@@ -167,6 +167,12 @@ const catPills = (d) => !d.category && !(d.extra_categories || []).length ? pill
 const statusPill = (s) => s === 'active' ? pill('Active', 'green') : s === 'inactive' ? pill('Inactive', 'grey') : pill('Not recorded', 'outline');
 const waPill = (s) => s === 'added' ? pill('In WhatsApp', 'green') : s === 'not_added' ? pill('Not added', 'amber') : pill('Not recorded', 'outline');
 const verPill = (s) => s === 'verified' ? pill('Verified', 'green') : s === 'pending' ? pill('Pending', 'amber') : s === 'rejected' ? pill('Rejected', 'red') : pill('Not recorded', 'outline');
+// the same marks where no heading says what they are about
+const statusTag = (s) => (s === 'active' || s === 'inactive' ? statusPill(s) : pill('Status not recorded', 'outline'));
+const waTag = (s) => (s === 'added' ? waPill(s) : s === 'not_added' ? pill('Not in WhatsApp', 'amber') : pill('WhatsApp not recorded', 'outline'));
+const verTag = (s) => (s === 'verified' ? verPill(s) : s === 'pending' ? pill('Verification pending', 'amber') : s === 'rejected' ? pill('Verification rejected', 'red') : pill('Verification not recorded', 'outline'));
+// short ones for lists
+const listTags = (d) => `${d.status === 'active' || d.status === 'inactive' ? statusPill(d.status) : pill('No status', 'outline')}<span class="st-cat">${catPills(d)}</span>${d.whatsapp_status ? waTag(d.whatsapp_status) : pill('WhatsApp unknown', 'outline')}${d.verification_status ? verTag(d.verification_status) : pill('Not verified yet', 'outline')}`;
 const banPill = (s) => s && BAN[s] ? pill(BAN[s][0], BAN[s][1]) : '';
 const joinPill = (s) => JOIN[s] ? pill(JOIN[s][0], JOIN[s][1]) : '';
 const rolePill = (r) => pill(ROLE[r] || r, r === 'admin' ? 'dark' : r === 'manager' ? 'purple' : 'outline');
@@ -194,7 +200,7 @@ function driverBanBadge(d) {
 
 const ICON = {
   back: '<svg viewBox="0 0 24 24"><path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/></svg>',
-  undo: '<svg viewBox="0 0 24 24"><path d="M9 7L4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 0 12h-2" transform="translate(0 -4)"/></svg>',
+  undo: '<svg viewBox="0 0 24 24"><path d="M4 4.5V10h5.5"/><path d="M4.6 14.5a8 8 0 1 0 1-7.3L4 10"/><path d="M12 8.5V12l2.5 1.5"/></svg>',
   chat: '<svg viewBox="0 0 24 24"><path d="M4 19.5l1.3-3.6A8 8 0 1 1 8.6 19z"/><path d="M9 9.5c.3 1.7 1.8 3.6 3.6 4.4l1.3-1 1.8.9"/></svg>',
   camera: '<svg viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13.5" r="3.5"/></svg>',
   filter: '<svg viewBox="0 0 24 24"><path d="M4 5h16l-6 8v5l-4 2v-7z"/></svg>',
@@ -245,8 +251,10 @@ const dupCount = (d) => (d.mobile_digits && S.dupMobile ? (S.dupMobile.get(d.mob
 // WhatsApp chat link for an Indian 10-digit mobile number
 const waHref = (digits) => (digits && digits.length === 10 ? 'https://wa.me/91' + digits : '');
 const waButton = (digits, cls = 'btn sm wa') => waHref(digits) ? `<a class="${cls}" href="${waHref(digits)}" target="_blank" rel="noopener" data-act="wa-open" title="Open a WhatsApp chat" aria-label="WhatsApp chat">${ICON.chat}<span>WhatsApp</span></a>` : '';
-// filters that fold away on phones; the search box always shows
-function foldFilters(f, inner, search) {
+// call button for an Indian 10-digit mobile number
+const telLink = (digits, cls = 'btn') => digits && digits.length === 10 ? `<a class="${cls}" href="tel:+91${digits}" data-act="tel" title="Call" aria-label="Call">${ICON.phone}<span>Call</span></a>` : '';
+// filters that fold away on phones and tablets; the search box always shows
+function foldFilters(f, inner, search = '') {
   const n = Object.entries(f).filter(([k, v]) => v && k !== 'q' && !k.startsWith('_')).length;
   return `<div class="filters fold ${S.ui.fOpen ? 'open' : ''}">${search}<button type="button" class="btn fold-btn" data-act="toggle-filters" aria-expanded="${S.ui.fOpen ? 'true' : 'false'}">${ICON.filter} Filters${n ? ` <span class="n">${n}</span>` : ''}</button>${inner}</div>`;
 }
@@ -546,14 +554,16 @@ function tableHTML(key, cols, rows, { rowAttrs, pageSize = 50, empty = 'Nothing 
   if (st.page >= pages) st.page = pages - 1;
   const slice = sorted.slice(st.page * pageSize, st.page * pageSize + pageSize);
   const head = cols.map((c, i) => `<th class="${c.nosort ? 'nosort' : ''}${c.hcls ? ' ' + c.hcls : ''}" ${c.nosort ? '' : `data-act="sort" data-t="${key}" data-i="${i}"`}>${esc(c.label)}${st.sort === i ? `<span class="arr">${st.dir === 'asc' ? '▲' : '▼'}</span>` : ''}</th>`).join('');
-  const body = slice.length ? slice.map((r) => `<tr ${rowAttrs ? rowAttrs(r) : ''}>${cols.map((c) => `<td class="${c.cls || ''}"${cards ? ` data-label="${esc(c.label)}"` : ''}>${/\bp2\b/.test(c.cls) ? `<div>${c.get(r) ?? ''}</div>` : c.get(r) ?? ''}</td>`).join('')}</tr>`).join('')
+  const body = slice.length ? slice.map((r) => `<tr ${rowAttrs ? rowAttrs(r) : ''}>${cols.map((c) => { const h = String(c.get(r) ?? ''), no = cards && c.label && h.length < 90 && /^(—)?$/.test(h.replace(/<[^>]*>/g, '').trim()) && !/<(svg|img|input)/.test(h); return `<td class="${c.cls || ''}${no ? ' none' : ''}"${cards ? ` data-label="${esc(c.label)}"` : ''}>${/\bp2\b/.test(c.cls) ? `<div>${h}</div>` : h}</td>`; }).join('')}</tr>`).join('')
     : `<tr><td colspan="${cols.length}"><div class="empty">${esc(empty)}</div></td></tr>`;
   const from = sorted.length ? st.page * pageSize + 1 : 0;
   const sizeSel = sizes ? `<label class="ps">Show <select data-ps="${key}" aria-label="Rows per page">${sizes.map((n) => `<option value="${n}" ${n === pageSize ? 'selected' : ''}>${n}</option>`).join('')}</select> per page</label>` : '';
   const foot = `<div class="t-foot"><span>Showing ${num(from)}–${num(Math.min(sorted.length, (st.page + 1) * pageSize))} of ${num(sorted.length)}${sizeSel}</span>
     ${pages > 1 ? `<span class="actions"><button class="btn sm" data-act="page" data-t="${key}" data-d="-1" ${st.page === 0 ? 'disabled' : ''}>‹ Previous</button>
     <span>Page ${st.page + 1} of ${pages}</span><button class="btn sm" data-act="page" data-t="${key}" data-d="1" ${st.page >= pages - 1 ? 'disabled' : ''}>Next ›</button></span>` : ''}</div>`;
-  return `<div class="tbl-wrap"><table class="t${cards ? ' t-cards' : ''}${cards === 'compact' ? ' compact' : ''}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${foot}`;
+  // phones and tablets show cards without headings, so the order is chosen here
+  const sorter = cards && sorted.length > 1 ? `<div class="t-sort${cards === 'compact' ? ' compact' : ''}"><label>Sort by <select data-sort="${key}"><option value="">Usual order</option>${cols.map((c, i) => (c.nosort || !c.label ? '' : `<option value="${i}" ${st.sort === i ? 'selected' : ''}>${esc(c.label)}</option>`)).join('')}</select></label>${st.sort != null ? `<button type="button" class="btn sm" data-act="sort" data-t="${key}" data-i="${st.sort}">${st.dir === 'asc' ? '↑ Low to high' : '↓ High to low'}</button>` : ''}</div>` : '';
+  return `${sorter}<div class="tbl-wrap"><table class="t${cards ? ' t-cards' : ''}${cards === 'compact' ? ' compact' : ''}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${foot}`;
 }
 
 // ---------------------------------------------------------------- export
